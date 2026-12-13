@@ -182,18 +182,19 @@ export const MAINTENANCE_MODE_ENV = "SIGI_MAINTENANCE_MODE";
  * Emergency kill-switch: when `SIGI_MAINTENANCE_MODE=true`, every API route
  * returns 503 without touching upstream subnets. `/health` stays reachable so
  * external probes can distinguish maintenance from a crash.
+ *
+ * The env is read per request so flipping the flag at runtime halts upstream
+ * spend immediately, without a restart.
  */
 export function maintenanceKillSwitch(
   env: NodeJS.ProcessEnv = process.env,
   options: { exemptPaths?: readonly string[] } = {}
 ): MiddlewareHandler {
-  const enabled = env[MAINTENANCE_MODE_ENV] === "true";
-  if (!enabled) {
-    return async (_c, next) => next();
-  }
   const exempt = new Set(options.exemptPaths ?? ["/health"]);
   return async (c, next) => {
-    if (exempt.has(c.req.path)) return next();
+    if (env[MAINTENANCE_MODE_ENV] !== "true" || exempt.has(c.req.path)) {
+      return next();
+    }
     c.header("Retry-After", "60");
     return c.json(
       {

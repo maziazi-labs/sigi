@@ -12,6 +12,7 @@ import {
 } from "@sigi/shared-types";
 
 import { SqliteStore } from "./db/sqlite.js";
+import { handleMcpRequest } from "./mcpRoute.js";
 import {
   Orchestrator,
   PrivateTeeTextOnlyError,
@@ -23,12 +24,14 @@ import {
   authenticateRequest,
   loadAuthConfig,
   type AuthConfig,
+  type AuthContext,
 } from "./security/auth.js";
 import { CircuitBreakerRegistry } from "./security/circuitBreaker.js";
-import { bodySizeGuard } from "./security/headers.js";
+import { bodySizeGuard, maintenanceKillSwitch } from "./security/headers.js";
 import {
   GlobalDailyCapError,
   QuotaExceededError,
+  type MeteredSubnetId,
 } from "./security/rateLimit.js";
 import {
   MediaTooLargeError,
@@ -42,6 +45,12 @@ export interface Runtime {
   authConfig: AuthConfig;
   breakers: CircuitBreakerRegistry;
   startedAt: number;
+  /**
+   * Clock used by the orchestrator and the rate limiter. Optional so a
+   * runtime assembled by a caller does not have to provide one; the real
+   * clock is used when it is missing.
+   */
+  now?: () => Date;
 }
 
 export interface RuntimeOverrides {
@@ -77,6 +86,7 @@ export function createRuntime(
     authConfig: loadAuthConfig(env),
     breakers,
     startedAt: Date.now(),
+    now,
   };
 }
 
@@ -182,8 +192,75 @@ function remoteAddressOf(c: Context): string | null {
   return env?.incoming?.socket?.remoteAddress ?? null;
 }
 
+/** The metered subnets a tool call consumes (mirrors the orchestrator). */
+function requiredSubnetsForTool(toolName: string | undefined): MeteredSubnetId[] {
+  switch (toolName) {
+    case "verify_image":
+      return ["SN34_BITMIND", "SN22_DESEARCH", "SN64_CHUTES"];
+    case "private_verify":
+      return ["SN4_TARGON"];
+    default:
+      return ["SN22_DESEARCH", "SN64_CHUTES"];
+  }
+}
+
+interface JsonRpcEnvelope {
+  method?: string;
+  params?: { name?: string };
+}
+
+/** Reads the JSON-RPC envelope without consuming the request body. */
+async function readJsonRpcEnvelope(
+  request: Request
+): Promise<JsonRpcEnvelope | null> {
+  try {
+    const body = await request.clone().json();
+    if (typeof body !== "object" || body === null) {
+      return null;
+    }
+    return body as JsonRpcEnvelope;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Rejects an over-quota MCP tool call before any paid subnet call happens,
+ * so the client sees the published `429` instead of a JSON-RPC error.
+ */
+function assertMcpQuota(
+  active: Runtime,
+  auth: AuthContext,
+  toolName: string | undefined
+): void {
+  const snapshot = active.orchestrator.rateLimiter.peek({
+    tier: auth.tier,
+    bucketKey: auth.bucketKey,
+  });
+  const now = Math.floor((active.now?.() ?? new Date()).getTime() / 1000);
+  if (snapshot.hourly.used >= snapshot.hourly.limit) {
+    throw new QuotaExceededError(
+      "hourly",
+      Math.max(0, snapshot.hourly.reset_at_unix - now)
+    );
+  }
+  if (snapshot.daily.used >= snapshot.daily.limit) {
+    throw new QuotaExceededError(
+      "daily",
+      Math.max(0, snapshot.daily.reset_at_unix - now)
+    );
+  }
+  active.orchestrator.globalGuard.assertAvailable(
+    requiredSubnetsForTool(toolName)
+  );
+}
+
 export function createApp(getRuntime: () => Runtime): Hono {
   const app = new Hono();
+
+  // Emergency kill-switch: checked per request, so a runtime env toggle stops
+  // upstream subnet spend immediately. `/health` stays exempt for probes.
+  app.use("*", maintenanceKillSwitch());
 
   // Hard input cap at the transport layer (SPEC 3.4): oversized bodies are
   // rejected with 413 MEDIA_TOO_LARGE before they are buffered in full.
@@ -325,6 +402,33 @@ export function createApp(getRuntime: () => Runtime): Hono {
         );
       }
       return c.json(validated.data, 200);
+    } catch (error) {
+      const { status, body } = toErrorResponse(error);
+      return c.json(body, status);
+    }
+  });
+
+  // Remote MCP `Streamable HTTP` (SPEC 8.3 / issue #20). It reuses the same
+  // 3-tier `X-API-Key` auth and the same per-IP `public_demo` quota as the
+  // REST routes; there is no second auth system and no second container.
+  app.post("/mcp", async (c) => {
+    try {
+      const active = getRuntime();
+      const auth = authenticateRequest({
+        headers: c.req.raw.headers,
+        config: active.authConfig,
+        remoteAddress: remoteAddressOf(c),
+      });
+
+      const envelope = await readJsonRpcEnvelope(c.req.raw);
+      if (envelope?.method === "tools/call") {
+        assertMcpQuota(active, auth, envelope.params?.name);
+      }
+
+      return await handleMcpRequest(c.req.raw, {
+        orchestrator: active.orchestrator,
+        auth,
+      });
     } catch (error) {
       const { status, body } = toErrorResponse(error);
       return c.json(body, status);
