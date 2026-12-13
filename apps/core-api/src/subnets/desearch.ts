@@ -74,7 +74,10 @@ function readString(value: unknown, maxLength = 400): string | undefined {
 function readUrl(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   try {
-    return new URL(value).toString();
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? url.toString()
+      : undefined;
   } catch {
     return undefined;
   }

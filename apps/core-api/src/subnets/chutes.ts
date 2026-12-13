@@ -187,8 +187,11 @@ export async function evaluateEvidence(
     }
 
     const usage = asRecord(body?.usage);
+    const rawTokens = usage?.total_tokens;
     const totalTokens =
-      typeof usage?.total_tokens === "number" ? usage.total_tokens : 0;
+      typeof rawTokens === "number" && Number.isFinite(rawTokens) && rawTokens > 0
+        ? rawTokens
+        : 0;
     const cost =
       (totalTokens * (config.costPer1kTokens ?? DEFAULT_COST_PER_1K_TOKENS)) / 1000;
 
