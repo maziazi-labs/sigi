@@ -25,7 +25,7 @@ import {
   type AuthConfig,
 } from "./security/auth.js";
 import { CircuitBreakerRegistry } from "./security/circuitBreaker.js";
-import { bodySizeGuard } from "./security/headers.js";
+import { bodySizeGuard, maintenanceKillSwitch } from "./security/headers.js";
 import {
   GlobalDailyCapError,
   QuotaExceededError,
@@ -184,6 +184,10 @@ function remoteAddressOf(c: Context): string | null {
 
 export function createApp(getRuntime: () => Runtime): Hono {
   const app = new Hono();
+
+  // Emergency kill-switch: checked per request, so a runtime env toggle stops
+  // upstream subnet spend immediately. `/health` stays exempt for probes.
+  app.use("*", maintenanceKillSwitch());
 
   // Hard input cap at the transport layer (SPEC 3.4): oversized bodies are
   // rejected with 413 MEDIA_TOO_LARGE before they are buffered in full.
