@@ -7,9 +7,14 @@ import { McpToolSchemas, type VerdictCard } from "@sigi/shared-types";
 
 import type { Orchestrator } from "./orchestrator.js";
 import type { AuthContext } from "./security/auth.js";
+import { BODY_SIZE_LIMITS } from "./security/headers.js";
 
-/** Hard raw-body cap for `POST /mcp` (SPEC 9.1 / issue #24). */
-export const MCP_BODY_LIMIT_BYTES = 64 * 1024;
+/**
+ * Hard raw-body cap for `POST /mcp` (SPEC 9.1 / issue #24). It is the same
+ * value the `bodySizeGuard()` middleware enforces on the route, so the
+ * transport and the middleware can never disagree about the limit.
+ */
+export const MCP_BODY_LIMIT_BYTES = BODY_SIZE_LIMITS["/mcp"];
 
 const SERVER_INFO = { name: "sigi", version: "0.1.0" } as const;
 
