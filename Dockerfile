@@ -1,5 +1,7 @@
-FROM node:22-slim AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
+# Native build toolchain for better-sqlite3 (node-gyp fallback when no prebuild matches).
+RUN apk add --no-cache python3 make g++
 RUN corepack enable && corepack prepare pnpm@10.19.0 --activate
 
 COPY package.json pnpm-workspace.yaml tsconfig.base.json ./
@@ -17,7 +19,7 @@ RUN pnpm --filter @sigi/shared-types build \
  && pnpm --filter @sigi/core-api build \
  && pnpm --filter @sigi/telegram-bot build
 
-FROM node:22-slim AS runner
+FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder /app ./
