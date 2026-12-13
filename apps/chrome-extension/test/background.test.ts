@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PENDING_STORAGE_KEY,
-  PRIVATE_MODE_STATE_MESSAGE,
+  PRIVATE_MODE_QUERY_MESSAGE,
 } from "../src/lib/constants.js";
 
 interface ChromeMock {
@@ -17,6 +17,7 @@ interface ChromeMock {
         ) => boolean
       ) => void;
     };
+    sendMessage: (message: unknown) => Promise<unknown>;
     lastError?: unknown;
   };
   contextMenus: {
@@ -35,34 +36,30 @@ interface ChromeMock {
   sidePanel: { open: (options: unknown) => Promise<void> };
 }
 
-function createChromeMock(): {
+function createChromeMock(options: { privateModeActive?: boolean } = {}): {
   chrome: ChromeMock;
   session: Map<string, unknown>;
   setCalls: Record<string, unknown>[];
   openCalls: unknown[];
   fireContextMenu: (info: unknown, tab: unknown) => void;
-  sendToWorker: (message: unknown) => void;
 } {
   const session = new Map<string, unknown>();
   const setCalls: Record<string, unknown>[] = [];
   const openCalls: unknown[] = [];
   let contextMenuListener: (info: unknown, tab: unknown) => void = () => undefined;
-  let messageListener:
-    | ((
-        message: unknown,
-        sender: chrome.runtime.MessageSender,
-        sendResponse: (response: unknown) => void
-      ) => boolean)
-    | undefined;
 
   const chrome: ChromeMock = {
     runtime: {
       onInstalled: { addListener: () => undefined },
       onStartup: { addListener: () => undefined },
-      onMessage: {
-        addListener: (fn) => {
-          messageListener = fn;
-        },
+      onMessage: { addListener: () => undefined },
+      // Simulates the Side Panel answering the private-mode query.
+      sendMessage: async (message: unknown) => {
+        const type = (message as { type?: unknown })?.type;
+        if (type === PRIVATE_MODE_QUERY_MESSAGE) {
+          return { privateModeActive: options.privateModeActive === true };
+        }
+        return undefined;
       },
     },
     contextMenus: {
@@ -101,9 +98,6 @@ function createChromeMock(): {
     setCalls,
     openCalls,
     fireContextMenu: (info, tab) => contextMenuListener(info, tab),
-    sendToWorker: (message) => {
-      messageListener?.(message, {} as chrome.runtime.MessageSender, () => undefined);
-    },
   };
 }
 
@@ -142,15 +136,9 @@ describe("service worker staging", () => {
     });
   });
 
-  it("stages nothing while a panel runs in Mode Privat TEE", async () => {
-    const mock = createChromeMock();
+  it("stages nothing while Mode Privat TEE is active", async () => {
+    const mock = createChromeMock({ privateModeActive: true });
     await loadBackground(mock.chrome);
-
-    mock.sendToWorker({
-      type: PRIVATE_MODE_STATE_MESSAGE,
-      active: true,
-      panelId: "panel-a",
-    });
 
     mock.fireContextMenu(SELECTION_CLICK, TAB);
     await flush();
@@ -161,46 +149,22 @@ describe("service worker staging", () => {
     );
   });
 
-  it("stages again once the private-mode panel closes", async () => {
-    const mock = createChromeMock();
+  it("asks the panel instead of relying on a cached flag", async () => {
+    const mock = createChromeMock({ privateModeActive: true });
     await loadBackground(mock.chrome);
 
-    mock.sendToWorker({
-      type: PRIVATE_MODE_STATE_MESSAGE,
-      active: true,
-      panelId: "panel-a",
-    });
-    mock.sendToWorker({
-      type: PRIVATE_MODE_STATE_MESSAGE,
-      active: false,
-      panelId: "panel-a",
-    });
+    const queries: unknown[] = [];
+    const original = mock.chrome.runtime.sendMessage;
+    mock.chrome.runtime.sendMessage = async (message: unknown) => {
+      queries.push(message);
+      return original(message);
+    };
 
     mock.fireContextMenu(SELECTION_CLICK, TAB);
     await flush();
 
-    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(true);
-  });
-
-  it("keeps panels independent when one closes", async () => {
-    const mock = createChromeMock();
-    await loadBackground(mock.chrome);
-
-    mock.sendToWorker({
-      type: PRIVATE_MODE_STATE_MESSAGE,
-      active: true,
-      panelId: "panel-a",
-    });
-    mock.sendToWorker({
-      type: PRIVATE_MODE_STATE_MESSAGE,
-      active: false,
-      panelId: "panel-b",
-    });
-
-    mock.fireContextMenu(SELECTION_CLICK, TAB);
-    await flush();
-
-    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
+    // A restarted worker has no cached state, so it must consult the panel.
+    expect(queries).toContainEqual({ type: PRIVATE_MODE_QUERY_MESSAGE });
   });
 
   it("opens the side panel without awaiting before the gesture", async () => {
