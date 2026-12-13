@@ -19,7 +19,7 @@ const SUBNET_LABELS: Record<SubnetId, string> = {
 /**
  * Renders untrusted Core API strings as React text nodes only. React escapes
  * them, and source hrefs are restricted to http(s) by `safeExternalUrl`, so no
- * `dangerouslySetInnerHTML` is required anywhere in the Side Panel.
+ * raw HTML injection sink is needed anywhere in the Side Panel.
  */
 export function VerdictCard({ card }: { card: VerdictCardData }) {
   const meta = STATUS_META[card.verdict.status];
