@@ -1,95 +1,540 @@
 ---
-const title = "Sigi — Multi-Surface Verification Layer";
+import Layout from "../layouts/Layout.astro";
 ---
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>{title}</title>
-    <style>
-      :root {
-        --bg: #FAF9F6;
-        --surface: #F2F0EB;
-        --border: #E2DFD7;
-        --text: #141413;
-        --muted: #57554E;
-        --accent: #0F766E;
-      }
-      body {
-        margin: 0;
-        background: var(--bg);
-        color: var(--text);
-        font-family: Inter, system-ui, -apple-system, sans-serif;
-        line-height: 1.6;
-      }
-      header, main, footer {
-        max-width: 960px;
-        margin: 0 auto;
-        padding: 24px;
-      }
-      .grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-        gap: 16px;
-        margin-top: 24px;
-      }
-      .card {
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        padding: 20px;
-      }
-      a.btn {
-        display: inline-block;
-        margin-top: 12px;
-        padding: 8px 14px;
-        background: var(--accent);
-        color: #fff;
-        text-decoration: none;
-        border-radius: 8px;
-        font-weight: 600;
-      }
-      code {
-        font-family: "JetBrains Mono", ui-monospace, monospace;
-        font-size: 0.9em;
-      }
-    </style>
-  </head>
-  <body>
-    <header style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);">
-      <strong>sigi</strong>
-      <nav style="display:flex;gap:16px;">
-        <a href="/">Install</a>
-        <a href="/how-it-works">How It Works</a>
-        <a href="https://github.com/maziazi-labs/sigi">GitHub (Apache-2.0)</a>
-      </nav>
-    </header>
-    <main>
-      <h1>Verify deepfakes, recycled claims, and AI research in one click.</h1>
-      <p style="color:var(--muted);">
-        Powered by 5 Bittensor Subnets (BitMind SN34, Desearch SN22, Trishool SN23, Targon SN4, Chutes SN64).
-      </p>
-      <div class="grid">
-        <div class="card">
-          <h2>1. Telegram Bot</h2>
-          <p>Forward images, text claims, or links directly with zero setup.</p>
-          <a class="btn" href="https://t.me/SigiBot">Open @SigiBot</a>
+
+<Layout
+  title="Sigi — Install Hub"
+  description="Install Sigi on Telegram, Chrome, or MCP. One verification layer for deepfakes, recycled claims, and AI-generated content, orchestrated over five Bittensor subnets."
+  current="/"
+>
+  <section aria-labelledby="hero-title">
+    <p class="eyebrow">Bittensor Track 3 · Multi-surface verification</p>
+    <h1 id="hero-title">Check it before you share it.</h1>
+    <p class="lede">
+      Sigi verifies images, text, and URLs in one click. Five Bittensor subnets sit behind
+      deterministic guardrails, so a failed primary signal can never produce a false
+      SAFE. Pick your surface below.
+    </p>
+  </section>
+
+  <section class="section" aria-labelledby="install-title">
+    <h2 id="install-title">Install in three surfaces</h2>
+    <div class="product-grid">
+      <article class="card product-card" aria-labelledby="product-telegram">
+        <p class="step" aria-hidden="true">01</p>
+        <h3 id="product-telegram">Telegram Bot</h3>
+        <p>Zero setup. Forward an image, a claim, or a link in DM or in a group.</p>
+        <ol class="install-steps">
+          <li>Open <a href="https://t.me/SigiBot" rel="noopener">@SigiBot</a> in Telegram.</li>
+          <li>Forward a post, image, or URL (files up to 10 MB).</li>
+          <li>Read the Verdict Card reply.</li>
+        </ol>
+        <p class="card-action">
+          <a class="btn" href="https://t.me/SigiBot" rel="noopener">Open @SigiBot</a>
+        </p>
+      </article>
+
+      <article class="card product-card" aria-labelledby="product-chrome">
+        <p class="step" aria-hidden="true">02</p>
+        <h3 id="product-chrome">Chrome Extension</h3>
+        <p>Highlight text or right-click an image or link. Results open in the Side Panel.</p>
+        <ol class="install-steps">
+          <li>
+            Download the latest <code>sigi-extension-v*.zip</code> asset from GitHub Releases.
+          </li>
+          <li>Unzip it to a folder you keep.</li>
+          <li>
+            Open <code>chrome://extensions</code>, enable Developer mode, then click Load
+            unpacked and pick that folder.
+          </li>
+        </ol>
+        <p class="card-action">
+          <a class="btn" href="https://github.com/maziazi-labs/sigi/releases" rel="noopener">
+            Download extension ZIP
+          </a>
+        </p>
+      </article>
+
+      <article class="card product-card" aria-labelledby="product-mcp">
+        <p class="step" aria-hidden="true">03</p>
+        <h3 id="product-mcp">MCP Server</h3>
+        <p>Give Claude Desktop, Cursor, Windsurf, or n8n four verification tools.</p>
+        <p class="code-label" id="mcp-command-label">Terminal</p>
+        <div class="code-row">
+          <pre class="code-block" aria-labelledby="mcp-command-label"><code id="mcp-command">npx -y @sigi/mcp</code></pre>
+          <button
+            class="btn-secondary copy-button"
+            type="button"
+            data-copy-target="mcp-command"
+            aria-label="Copy MCP command"
+          >
+            Copy
+          </button>
         </div>
-        <div class="card">
-          <h2>2. Chrome Extension</h2>
-          <p>Highlight text or right-click images &amp; links in your Side Panel with Private Mode TEE.</p>
-          <a class="btn" href="https://github.com/maziazi-labs/sigi/releases">Download ZIP</a>
+        <p class="code-label" id="mcp-config-label">Claude Desktop config</p>
+        <div class="code-row">
+          <pre class="code-block" aria-labelledby="mcp-config-label"><code id="mcp-config">&#123;
+  "mcpServers": &#123;
+    "sigi": &#123;
+      "command": "npx",
+      "args": ["-y", "@sigi/mcp"]
+    &#125;
+  &#125;
+&#125;</code></pre>
+          <button
+            class="btn-secondary copy-button"
+            type="button"
+            data-copy-target="mcp-config"
+            aria-label="Copy Claude Desktop config"
+          >
+            Copy
+          </button>
         </div>
-        <div class="card">
-          <h2>3. MCP Server</h2>
-          <p>Connect Claude Desktop, Cursor, Windsurf, or n8n to verified evidence.</p>
-          <code>npx -y @sigi/mcp</code>
-        </div>
+        <p class="mcp-tools">
+          Tools: <code>verify_claim</code>, <code>verify_image</code>,
+          <code>grounded_research</code>, <code>private_verify</code>.
+        </p>
+      </article>
+    </div>
+    <p class="sr-only" role="status" aria-live="polite" id="copy-status"></p>
+  </section>
+
+  <section class="section" aria-labelledby="verdict-title">
+    <h2 id="verdict-title">What you get: the Verdict Card</h2>
+    <p class="lede">
+      Every result carries a status, a trust score, a confidence value, per-subnet signals, and
+      short reasons. Select a state to preview the card. Sample data below is illustrative,
+      not a live verification.
+    </p>
+
+    <div class="verdict-preview">
+      <input type="radio" name="verdict-state" id="verdict-safe" checked />
+      <input type="radio" name="verdict-state" id="verdict-suspicious" />
+      <input type="radio" name="verdict-state" id="verdict-danger" />
+      <input type="radio" name="verdict-state" id="verdict-unverified" />
+
+      <div class="verdict-tabs" role="group" aria-label="Preview a verdict state">
+        <label for="verdict-safe">SAFE</label>
+        <label for="verdict-suspicious">SUSPICIOUS</label>
+        <label for="verdict-danger">DANGER</label>
+        <label for="verdict-unverified">UNVERIFIED</label>
       </div>
-    </main>
-    <footer style="color:var(--muted);border-top:1px solid var(--border);font-size:0.9rem;">
-      Sigi v0.0.1 · Apache License 2.0 · maziazi-labs
-    </footer>
-  </body>
-</html>
+
+      <div class="verdict-panels">
+        <article class="card verdict-panel" id="panel-safe">
+          <div class="verdict-head">
+            <span class="verdict-badge badge-safe">SAFE</span>
+            <span class="trust-score">trust_score <strong>90</strong> / 100</span>
+          </div>
+          <p class="verdict-claim">
+            <span>Sample claim:</span> "Aerial photo of the coastal highway after the storm."
+          </p>
+          <ul class="verdict-reasons">
+            <li>Image forensics found no manipulation traces.</li>
+            <li>No earlier copies found in live X/web evidence.</li>
+            <li>No scam or phishing intent signals detected.</li>
+          </ul>
+          <ul class="signals" aria-label="Subnet signals">
+            <li><span class="chip">SN34</span> ok · r 0.10</li>
+            <li><span class="chip">SN22</span> ok · r 0.12</li>
+            <li><span class="chip">SN23</span> ok · r 0.05</li>
+            <li><span class="chip">SN64</span> ok · synthesis</li>
+            <li><span class="chip">SN4</span> skipped</li>
+          </ul>
+          <p class="verdict-meta">confidence 0.94 · cached false · Standard multi-signal path</p>
+        </article>
+
+        <article class="card verdict-panel" id="panel-suspicious">
+          <div class="verdict-head">
+            <span class="verdict-badge badge-suspicious">SUSPICIOUS</span>
+            <span class="trust-score">trust_score <strong>45</strong> / 100</span>
+          </div>
+          <p class="verdict-claim">
+            <span>Sample claim:</span> "Screenshot says this bank is waiving all transfer fees
+            this week."
+          </p>
+          <ul class="verdict-reasons">
+            <li>The same image appears earlier in an unrelated context.</li>
+            <li>Live X/web evidence gives only partial corroboration.</li>
+            <li>Scam-language signals stay below the DANGER threshold.</li>
+          </ul>
+          <ul class="signals" aria-label="Subnet signals">
+            <li><span class="chip">SN34</span> ok · r 0.10</li>
+            <li><span class="chip">SN22</span> ok · r 0.80</li>
+            <li><span class="chip">SN23</span> ok · r 0.20</li>
+            <li><span class="chip">SN64</span> ok · synthesis</li>
+            <li><span class="chip">SN4</span> skipped</li>
+          </ul>
+          <p class="verdict-meta">
+            confidence 0.71 · cached true · recycled-media override applied
+          </p>
+        </article>
+
+        <article class="card verdict-panel" id="panel-danger">
+          <div class="verdict-head">
+            <span class="verdict-badge badge-danger">DANGER</span>
+            <span class="trust-score">trust_score <strong>18</strong> / 100</span>
+          </div>
+          <p class="verdict-claim">
+            <span>Sample claim:</span> "Post asks users to 'verify' a wallet on a lookalike
+            domain."
+          </p>
+          <ul class="verdict-reasons">
+            <li>Phishing intent detected by the scam guard.</li>
+            <li>The linked domain matches a known scam pattern.</li>
+            <li>Recycled media plus scam intent triggers the DANGER override.</li>
+          </ul>
+          <ul class="signals" aria-label="Subnet signals">
+            <li><span class="chip">SN34</span> ok · r 0.10</li>
+            <li><span class="chip">SN22</span> ok · r 0.80</li>
+            <li><span class="chip">SN23</span> ok · r 0.70</li>
+            <li><span class="chip">SN64</span> ok · synthesis</li>
+            <li><span class="chip">SN4</span> skipped</li>
+          </ul>
+          <p class="verdict-meta">confidence 0.96 · cached false · Standard multi-signal path</p>
+        </article>
+
+        <article class="card verdict-panel" id="panel-unverified">
+          <div class="verdict-head">
+            <span class="verdict-badge badge-unverified">UNVERIFIED</span>
+            <span class="trust-score">trust_score <strong>null</strong></span>
+          </div>
+          <p class="verdict-claim">
+            <span>Sample claim:</span> "Forwarded transcript about a factory closure."
+          </p>
+          <ul class="verdict-reasons">
+            <li>The primary subnet for this modality returned no usable signal.</li>
+            <li>The verdict is capped at UNVERIFIED and can never fall back to SAFE.</li>
+            <li>Retry later, or send sensitive text through Private Mode TEE.</li>
+          </ul>
+          <ul class="signals" aria-label="Subnet signals">
+            <li><span class="chip">SN34</span> skipped</li>
+            <li><span class="chip">SN22</span> error · no signal</li>
+            <li><span class="chip">SN23</span> fallback</li>
+            <li><span class="chip">SN64</span> skipped</li>
+            <li><span class="chip">SN4</span> skipped</li>
+          </ul>
+          <p class="verdict-meta">confidence 0.0 · cached false · fail-closed guardrail</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="next-title">
+    <h2 id="next-title">Where to go next</h2>
+    <p class="lede">
+      See how the two pipelines are isolated, how verdict thresholds work, and where the Phase 4
+      benchmark results will be published.
+    </p>
+    <p>
+      <a class="btn" href="/how-it-works">How Sigi works</a>
+    </p>
+  </section>
+</Layout>
+
+<script>
+  const status = document.getElementById("copy-status");
+
+  function announce(message: string) {
+    if (status) status.textContent = message;
+  }
+
+  async function writeClipboard(text: string): Promise<boolean> {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    return copied;
+  }
+
+  document.querySelectorAll<HTMLButtonElement>("[data-copy-target]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const target = document.getElementById(button.dataset.copyTarget || "");
+      if (!target) return;
+      const original = button.textContent || "Copy";
+      try {
+        const copied = await writeClipboard((target.textContent || "").trim());
+        if (!copied) throw new Error("copy command rejected");
+        button.textContent = "Copied!";
+        announce("Copied!");
+      } catch {
+        button.textContent = "Copy failed";
+        announce("Copy failed. Select the text and press Ctrl+C or Cmd+C.");
+      }
+      window.setTimeout(() => {
+        button.textContent = original;
+        announce("");
+      }, 2000);
+    });
+  });
+</script>
+
+<style>
+  .eyebrow {
+    margin: 0 0 12px;
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .product-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 20px;
+  }
+
+  .product-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .product-card h3 {
+    margin-bottom: 4px;
+  }
+
+  .step {
+    margin: 0 0 6px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    letter-spacing: 0.08em;
+  }
+
+  .install-steps {
+    margin: 8px 0 16px;
+    padding-left: 1.2em;
+    font-size: 0.95rem;
+  }
+
+  .install-steps li {
+    margin-bottom: 6px;
+  }
+
+  .card-action {
+    margin: auto 0 0;
+    padding-top: 8px;
+  }
+
+  .code-label {
+    margin: 10px 0 6px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .code-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .code-block {
+    flex: 1;
+    margin: 0;
+    padding: 10px 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow-x: auto;
+  }
+
+  .code-block code {
+    font-size: 0.82rem;
+    white-space: pre;
+  }
+
+  .copy-button {
+    flex: none;
+  }
+
+  .mcp-tools {
+    margin: 12px 0 0;
+    color: var(--muted);
+    font-size: 0.88rem;
+  }
+
+  .verdict-preview {
+    position: relative;
+  }
+
+  .verdict-preview > input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .verdict-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .verdict-tabs label {
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+  }
+
+  .verdict-tabs label:hover {
+    border-color: var(--muted);
+  }
+
+  .verdict-preview:has(#verdict-safe:checked) label[for="verdict-safe"] {
+    background: var(--verdict-safe);
+    border-color: var(--verdict-safe);
+    color: #fff;
+  }
+
+  .verdict-preview:has(#verdict-suspicious:checked) label[for="verdict-suspicious"] {
+    background: var(--verdict-suspicious);
+    border-color: var(--verdict-suspicious);
+    color: #fff;
+  }
+
+  .verdict-preview:has(#verdict-danger:checked) label[for="verdict-danger"] {
+    background: var(--verdict-danger);
+    border-color: var(--verdict-danger);
+    color: #fff;
+  }
+
+  .verdict-preview:has(#verdict-unverified:checked) label[for="verdict-unverified"] {
+    background: var(--verdict-unverified);
+    border-color: var(--verdict-unverified);
+    color: #fff;
+  }
+
+  .verdict-preview:has(#verdict-safe:focus-visible) label[for="verdict-safe"],
+  .verdict-preview:has(#verdict-suspicious:focus-visible) label[for="verdict-suspicious"],
+  .verdict-preview:has(#verdict-danger:focus-visible) label[for="verdict-danger"],
+  .verdict-preview:has(#verdict-unverified:focus-visible) label[for="verdict-unverified"] {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .verdict-panel {
+    display: none;
+    max-width: 760px;
+  }
+
+  #verdict-safe:checked ~ .verdict-panels #panel-safe,
+  #verdict-suspicious:checked ~ .verdict-panels #panel-suspicious,
+  #verdict-danger:checked ~ .verdict-panels #panel-danger,
+  #verdict-unverified:checked ~ .verdict-panels #panel-unverified {
+    display: block;
+  }
+
+  .verdict-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .verdict-badge {
+    padding: 3px 12px;
+    border-radius: 999px;
+    color: #fff;
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+  }
+
+  .badge-safe {
+    background: var(--verdict-safe);
+  }
+
+  .badge-suspicious {
+    background: var(--verdict-suspicious);
+  }
+
+  .badge-danger {
+    background: var(--verdict-danger);
+  }
+
+  .badge-unverified {
+    background: var(--verdict-unverified);
+  }
+
+  .trust-score {
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+
+  .trust-score strong {
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 1.05rem;
+  }
+
+  .verdict-claim {
+    margin: 0 0 12px;
+    font-weight: 500;
+  }
+
+  .verdict-claim span {
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 400;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .verdict-reasons {
+    margin: 0 0 14px;
+    padding-left: 1.2em;
+    font-size: 0.95rem;
+  }
+
+  .verdict-reasons li {
+    margin-bottom: 4px;
+  }
+
+  .signals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 12px;
+    padding: 0;
+    list-style: none;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+
+  .verdict-meta {
+    margin: 0;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 0.78rem;
+  }
+</style>
