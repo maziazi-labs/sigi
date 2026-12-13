@@ -1,10 +1,17 @@
 {
   "manifest_version": 3,
   "name": "Sigi — Multi-Surface Verification",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Verify text claims, links, and images using 5 Bittensor subnets with optional Private Mode TEE.",
-  "permissions": ["sidePanel", "contextMenus", "storage", "activeTab"],
-  "host_permissions": ["https://api.sigi.local/*"],
+  "permissions": [
+    "sidePanel",
+    "contextMenus",
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://api.sigi.local/*"
+  ],
   "background": {
     "service_worker": "background.js",
     "type": "module"
