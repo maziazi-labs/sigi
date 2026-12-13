@@ -37,3 +37,21 @@ is not covered by a host permission.
   key, which the Core API rate-limits per IP.
 - Verdict sources are rendered as plain React text; anchors are restricted to
   `http:`/`https:` URLs. No HTML from the API is injected into the DOM.
+
+## Mode Privat TEE
+
+The toggle in the Side Panel restricts a request to `content_type: "text"`:
+image and link inputs are disabled while it is on. The toggle, the input and
+the verdict live in React memory only.
+
+- The toggle state is never written to `chrome.storage.*`. The panel owns it
+  and broadcasts it to the service worker over `chrome.runtime` messaging, so
+  the worker knows the mode without any storage trace.
+- While the mode is on the worker stages **nothing**: a context-menu payload
+  would copy the selected page text into `chrome.storage.session`, so it is
+  dropped instead. The panel also refuses to consume staged content while the
+  mode is on.
+- A `503 PRIVATE_TEE_UNAVAILABLE` response fails closed. The panel says so and
+  never retries against the public subnets on its own — switching to a public
+  verification requires an explicit click on "Verify without Private Mode".
+

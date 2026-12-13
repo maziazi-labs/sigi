@@ -1,5 +1,48 @@
-import { PENDING_STORAGE_KEY } from "./lib/constants.js";
+import {
+  PENDING_STORAGE_KEY,
+  PRIVATE_MODE_STATE_MESSAGE,
+} from "./lib/constants.js";
 import type { ContentType, PendingVerification } from "./lib/types.js";
+
+/**
+ * Panels currently running in Mode Privat TEE, keyed by panel id.
+ *
+ * This lives in service-worker memory only — it is never written to
+ * `chrome.storage.*`, so enabling Private Mode leaves no trace on disk. The
+ * panel owns the toggle and broadcasts its state here; the worker uses it to
+ * skip staging a context-menu payload, because staging copies selected page
+ * text into `chrome.storage.session`.
+ */
+const privateModePanels = new Set<string>();
+
+function isPrivateModeActive(): boolean {
+  return privateModePanels.size > 0;
+}
+
+chrome.runtime.onMessage.addListener(
+  (
+    message: unknown,
+    _sender: chrome.runtime.MessageSender,
+    sendResponse: (response: unknown) => void
+  ): boolean => {
+    if (typeof message !== "object" || message === null) return false;
+    const typed = message as { type?: unknown; active?: unknown; panelId?: unknown };
+
+    if (typed.type !== PRIVATE_MODE_STATE_MESSAGE) return false;
+
+    const panelId = typeof typed.panelId === "string" ? typed.panelId : null;
+    if (!panelId) return false;
+
+    if (typed.active === true) {
+      privateModePanels.add(panelId);
+    } else {
+      privateModePanels.delete(panelId);
+    }
+
+    sendResponse({ ok: true });
+    return true;
+  }
+);
 
 const CONTEXT_MENUS: Array<{
   id: string;
@@ -87,19 +130,30 @@ function openSidePanel(tab: chrome.tabs.Tab): void {
     );
 }
 
+/**
+ * Stages the context-menu payload for the Side Panel to pick up.
+ *
+ * In Mode Privat TEE nothing is staged: the selected page text must never
+ * reach `chrome.storage.session`. The panel also refuses to consume staged
+ * content while private mode is active.
+ */
+async function stagePending(pending: PendingVerification): Promise<void> {
+  try {
+    if (isPrivateModeActive()) return;
+    await chrome.storage.session.set({ [PENDING_STORAGE_KEY]: pending });
+  } catch (error) {
+    console.error("[sigi] failed to stage pending verification", error);
+  }
+}
+
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   const pending = buildPending(info);
   if (!pending || !tab) return;
 
-  // Dispatch the storage write first so the Side Panel cannot mount before the
-  // payload exists. Both calls are fired synchronously; `sidePanel.open()` is
-  // deliberately not awaited to preserve the user-gesture token.
-  chrome.storage.session
-    .set({ [PENDING_STORAGE_KEY]: pending })
-    .catch((error: unknown) =>
-      console.error("[sigi] failed to store pending verification", error)
-    );
+  // `sidePanel.open()` is called first and synchronously: it must run inside the
+  // user gesture, so nothing may be awaited before it. Staging happens after.
   openSidePanel(tab);
+  void stagePending(pending);
 });
 
 chrome.action.onClicked.addListener((tab) => {
