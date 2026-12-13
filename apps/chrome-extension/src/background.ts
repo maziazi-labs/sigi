@@ -1,5 +1,11 @@
-import { PENDING_STORAGE_KEY } from "./lib/constants.js";
+import {
+  PENDING_STORAGE_KEY,
+  PRIVATE_MODE_QUERY_MESSAGE,
+} from "./lib/constants.js";
 import type { ContentType, PendingVerification } from "./lib/types.js";
+
+/** How long the worker waits for the Side Panel to answer the mode query. */
+const PRIVATE_MODE_QUERY_TIMEOUT_MS = 300;
 
 const CONTEXT_MENUS: Array<{
   id: string;
@@ -87,19 +93,61 @@ function openSidePanel(tab: chrome.tabs.Tab): void {
     );
 }
 
+/**
+ * Asks the open Side Panel whether Mode Privat TEE is currently on.
+ *
+ * The panel owns the toggle and is the single source of truth, so the worker
+ * asks it rather than keeping its own copy. A copy would go stale: an MV3
+ * service worker is torn down while idle, and a worker that forgot private
+ * mode was on would stage a context-menu payload — copying selected page text
+ * into `chrome.storage.session`.
+ *
+ * A missing or slow panel is treated as "not private": the toggle lives in
+ * the panel, so a panel that cannot answer is not in private mode. The panel
+ * itself also refuses to consume staged content while private mode is on, so
+ * the fail-closed guarantee does not depend on this answer.
+ */
+async function isPrivateModeActive(): Promise<boolean> {
+  try {
+    const response = await Promise.race([
+      chrome.runtime.sendMessage({ type: PRIVATE_MODE_QUERY_MESSAGE }),
+      new Promise((resolve) =>
+        setTimeout(() => resolve(undefined), PRIVATE_MODE_QUERY_TIMEOUT_MS)
+      ),
+    ]);
+    const active = (response as { privateModeActive?: unknown } | undefined)
+      ?.privateModeActive;
+    return active === true;
+  } catch {
+    // No panel is listening — it may not be open yet.
+    return false;
+  }
+}
+
+/**
+ * Stages the context-menu payload for the Side Panel to pick up.
+ *
+ * In Mode Privat TEE nothing is staged: the selected page text must never
+ * reach `chrome.storage.session`. The panel also refuses to consume staged
+ * content while private mode is active.
+ */
+async function stagePending(pending: PendingVerification): Promise<void> {
+  try {
+    if (await isPrivateModeActive()) return;
+    await chrome.storage.session.set({ [PENDING_STORAGE_KEY]: pending });
+  } catch (error) {
+    console.error("[sigi] failed to stage pending verification", error);
+  }
+}
+
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   const pending = buildPending(info);
   if (!pending || !tab) return;
 
-  // Dispatch the storage write first so the Side Panel cannot mount before the
-  // payload exists. Both calls are fired synchronously; `sidePanel.open()` is
-  // deliberately not awaited to preserve the user-gesture token.
-  chrome.storage.session
-    .set({ [PENDING_STORAGE_KEY]: pending })
-    .catch((error: unknown) =>
-      console.error("[sigi] failed to store pending verification", error)
-    );
+  // `sidePanel.open()` is called first and synchronously: it must run inside the
+  // user gesture, so nothing may be awaited before it. Staging happens after.
   openSidePanel(tab);
+  void stagePending(pending);
 });
 
 chrome.action.onClicked.addListener((tab) => {

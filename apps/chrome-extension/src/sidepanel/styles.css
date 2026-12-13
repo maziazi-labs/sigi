@@ -181,6 +181,49 @@ body {
   font-size: 11px;
 }
 
+.tee {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 4px 8px;
+  padding: 9px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.tee--on {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+
+.tee input {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.tee__label {
+  font-weight: 700;
+}
+
+.tee__hint {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.tee__badges {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .status {
   display: flex;
   align-items: center;
@@ -240,6 +283,22 @@ body {
 .error__message {
   margin: 0 0 10px;
   color: #7f1d1d;
+}
+
+.error__notice {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  border-radius: 8px;
+  color: #7c2d12;
+  font-size: 11px;
+}
+
+.error .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .verdict {

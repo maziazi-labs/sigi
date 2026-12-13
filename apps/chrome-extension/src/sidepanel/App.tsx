@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { VerdictCard as VerdictCardData } from "@sigi/shared-types";
 import { SigiApiError, verify, type ClientErrorCode } from "../lib/api.js";
-import { BYOK_STORAGE_KEY, PENDING_STORAGE_KEY } from "../lib/constants.js";
+import {
+  BYOK_STORAGE_KEY,
+  PENDING_STORAGE_KEY,
+  PRIVATE_MODE_QUERY_MESSAGE,
+} from "../lib/constants.js";
 import { validateVerifyInput, MAX_TEXT_LENGTH } from "../lib/request.js";
 import type { PendingVerification, VerifyInput } from "../lib/types.js";
 import { formatRetryAfter, isStalePending } from "../lib/verdict.js";
@@ -20,7 +24,8 @@ const ERROR_HINTS: Partial<Record<ClientErrorCode, string>> = {
   QUOTA_EXCEEDED: "Hourly or daily quota reached for this key/IP.",
   GLOBAL_DAILY_CAP_REACHED: "The shared daily subnet cap is exhausted.",
   SSRF_BLOCKED: "The URL resolves to a private, bogon, or metadata address.",
-  PRIVATE_TEE_UNAVAILABLE: "Private TEE is temporarily unavailable (fail-closed).",
+  PRIVATE_TEE_UNAVAILABLE:
+    "No fallback to public subnets was made. Retry later, or turn Private Mode off yourself.",
   UNAUTHORIZED: "The API key was rejected. Check your BYOK key in settings.",
   INVALID_PAYLOAD: "The request was rejected by the Core API validator.",
 };
@@ -45,6 +50,10 @@ function errorMessage(error: SigiApiError): string {
 
 export function App() {
   const [mode, setMode] = useState<FormMode>("text");
+  // Mode Privat TEE is React-memory-only on purpose: it is never persisted to
+  // chrome.storage.* so the toggle leaves no trace on disk after the panel closes.
+  const [privateModeTee, setPrivateModeTee] = useState(false);
+  const [privateModeNotice, setPrivateModeNotice] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [url, setUrl] = useState("");
   const [imageUrl, setImageUrl] = useState("");
@@ -61,16 +70,48 @@ export function App() {
   const requestSequence = useRef(0);
   const lastInput = useRef<VerifyInput | null>(null);
   const lastConsumedPending = useRef(0);
+  const privateModeRef = useRef(false);
+
+  // Keep the ref in sync so the async verification path reads the toggle value
+  // that was active when the request started, without re-creating callbacks.
+  useEffect(() => {
+    privateModeRef.current = privateModeTee;
+  }, [privateModeTee]);
+
+  // The service worker asks this panel whether Mode Privat TEE is on before it
+  // stages a context-menu payload. The toggle lives in React state only, so the
+  // panel answers from its own state and nothing is mirrored into storage.
+  useEffect(() => {
+    const listener = (
+      message: unknown,
+      _sender: chrome.runtime.MessageSender,
+      sendResponse: (response: unknown) => void
+    ): boolean => {
+      if (
+        typeof message === "object" &&
+        message !== null &&
+        (message as { type?: unknown }).type === PRIVATE_MODE_QUERY_MESSAGE
+      ) {
+        sendResponse({ privateModeActive: privateModeRef.current });
+        return true;
+      }
+      return false;
+    };
+
+    chrome.runtime.onMessage.addListener(listener);
+    return () => chrome.runtime.onMessage.removeListener(listener);
+  }, []);
 
   const runVerification = useCallback(async (input: VerifyInput) => {
     const sequence = ++requestSequence.current;
+    const privateModeTee = privateModeRef.current;
     lastInput.current = input;
     setPhase("loading");
     setError(null);
     setVerdict(null);
 
     try {
-      const card = await verify(input);
+      const card = await verify(input, { privateModeTee });
       if (sequence !== requestSequence.current) return;
       setVerdict(card);
       setPhase("done");
@@ -93,6 +134,17 @@ export function App() {
 
       const input = pendingToInput(pending);
       if (!input) return;
+
+      // Fail closed: a context-menu payload has already been written to
+      // chrome.storage.session by the service worker, so it can never be part
+      // of a Private Mode TEE request (which must leave zero storage trace).
+      // The panel discards it and asks the user to paste the text instead.
+      if (privateModeRef.current) {
+        setPrivateModeNotice(
+          "Private Mode ignores context-menu payloads because they are staged in browser storage. Paste the text to verify it privately."
+        );
+        return;
+      }
 
       setMode(input.type);
       if (input.type === "text") setText(input.text ?? "");
@@ -155,7 +207,9 @@ export function App() {
     return { type: "image", mediaUrl: imageUrl, caption };
   };
 
-  const validationMessage = validateVerifyInput(inputFromForm());
+  const validationMessage = validateVerifyInput(inputFromForm(), {
+    privateModeTee,
+  });
   const touched =
     mode === "text"
       ? text.trim().length > 0
@@ -201,12 +255,52 @@ export function App() {
       </header>
 
       <form className="form" onSubmit={submitForm} aria-busy={isLoading}>
+        <label className={`tee ${privateModeTee ? "tee--on" : ""}`}>
+          <input
+            type="checkbox"
+            checked={privateModeTee}
+            onChange={(event) => {
+              const next = event.target.checked;
+              setPrivateModeTee(next);
+              setPrivateModeNotice(null);
+              if (next) {
+                setMode("text");
+                // Drop any payload staged before private mode was enabled so no
+                // content from that selection lingers in browser storage.
+                void chrome.storage.session
+                  .remove(PENDING_STORAGE_KEY)
+                  .catch((error: unknown) =>
+                    console.error("[sigi] failed to clear staged payload", error)
+                  );
+              }
+            }}
+          />
+          <span className="tee__label">Mode Privat TEE</span>
+          <span className="tee__hint">
+            Text only. Runs inside the TEE subnet. Nothing is cached or logged, and
+            nothing is written to this device&apos;s storage.
+          </span>
+          {privateModeTee && (
+            <span className="tee__badges">
+              <span className="tag">zero-cache</span>
+              <span className="tag">zero-log</span>
+              <span className="tag">memory-only</span>
+            </span>
+          )}
+        </label>
+
         <div className="tabs" role="group" aria-label="Content type">
           {(Object.keys(MODE_LABELS) as FormMode[]).map((value) => (
             <button
               key={value}
               type="button"
               aria-pressed={mode === value}
+              disabled={privateModeTee && value !== "text"}
+              title={
+                privateModeTee && value !== "text"
+                  ? "Mode Privat TEE accepts text only"
+                  : undefined
+              }
               className={`tab ${mode === value ? "tab--active" : ""}`}
               onClick={() => setMode(value)}
             >
@@ -280,10 +374,20 @@ export function App() {
         )}
       </form>
 
+      {privateModeNotice && (
+        <p className="hint" role="status">
+          {privateModeNotice}
+        </p>
+      )}
+
       {isLoading && (
         <div className="status" role="status" aria-live="polite">
           <span className="spinner" aria-hidden="true" />
-          <span>Contacting the Core API. Typical verdict: 6–16s.</span>
+          <span>
+            {privateModeTee
+              ? "Running inside the Private Mode TEE. Nothing is cached or logged."
+              : "Contacting the Core API. Typical verdict: 6–16s."}
+          </span>
         </div>
       )}
 
@@ -298,16 +402,38 @@ export function App() {
             )}
           </div>
           <p className="error__message">{errorMessage(error)}</p>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              if (lastInput.current) void runVerification(lastInput.current);
-            }}
-            disabled={!lastInput.current}
-          >
-            Retry
-          </button>
+          {error.code === "PRIVATE_TEE_UNAVAILABLE" && (
+            <p className="error__notice" role="note">
+              Fail-closed: the request was not sent to any public subnet. Nothing
+              was cached or logged. Disabling Private Mode is an explicit choice
+              below — the extension never switches you over automatically.
+            </p>
+          )}
+          <div className="actions">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                if (lastInput.current) void runVerification(lastInput.current);
+              }}
+              disabled={!lastInput.current}
+            >
+              Retry
+            </button>
+            {error.code === "PRIVATE_TEE_UNAVAILABLE" && lastInput.current && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setPrivateModeTee(false);
+                  privateModeRef.current = false;
+                  void runVerification(lastInput.current as VerifyInput);
+                }}
+              >
+                Verify without Private Mode
+              </button>
+            )}
+          </div>
         </div>
       )}
 

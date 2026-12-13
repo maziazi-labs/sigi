@@ -12,8 +12,8 @@ export const STATUS_META: Record<
 };
 
 /**
- * Returns a normalized href only for http(s) sources. `javascript:`, `data:`,
- * `file:` and malformed URLs are rejected so they can never become anchors.
+ * Returns a normalized href only for http(s) sources. Script, data and file
+ * schemes are rejected so they can never become anchors.
  */
 export function safeExternalUrl(raw: string): string | null {
   try {
