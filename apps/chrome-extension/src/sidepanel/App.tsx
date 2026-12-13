@@ -4,7 +4,7 @@ import { SigiApiError, verify, type ClientErrorCode } from "../lib/api.js";
 import {
   BYOK_STORAGE_KEY,
   PENDING_STORAGE_KEY,
-  PRIVATE_MODE_STATE_MESSAGE,
+  PRIVATE_MODE_QUERY_MESSAGE,
 } from "../lib/constants.js";
 import { validateVerifyInput, MAX_TEXT_LENGTH } from "../lib/request.js";
 import type { PendingVerification, VerifyInput } from "../lib/types.js";
@@ -71,7 +71,6 @@ export function App() {
   const lastInput = useRef<VerifyInput | null>(null);
   const lastConsumedPending = useRef(0);
   const privateModeRef = useRef(false);
-  const panelIdRef = useRef(`sigi-panel-${crypto.randomUUID()}`);
 
   // Keep the ref in sync so the async verification path reads the toggle value
   // that was active when the request started, without re-creating callbacks.
@@ -79,35 +78,29 @@ export function App() {
     privateModeRef.current = privateModeTee;
   }, [privateModeTee]);
 
-  // The service worker needs to know whether Mode Privat TEE is on before it
+  // The service worker asks this panel whether Mode Privat TEE is on before it
   // stages a context-menu payload. The toggle lives in React state only, so the
-  // panel broadcasts its state to the worker and nothing is mirrored into
-  // storage. The panel id keeps panels independent: closing one panel does not
-  // clear another panel's mode.
+  // panel answers from its own state and nothing is mirrored into storage.
   useEffect(() => {
-    void chrome.runtime
-      .sendMessage({
-        type: PRIVATE_MODE_STATE_MESSAGE,
-        active: privateModeTee,
-        panelId: panelIdRef.current,
-      })
-      .catch(() => undefined);
-  }, [privateModeTee]);
+    const listener = (
+      message: unknown,
+      _sender: chrome.runtime.MessageSender,
+      sendResponse: (response: unknown) => void
+    ): boolean => {
+      if (
+        typeof message === "object" &&
+        message !== null &&
+        (message as { type?: unknown }).type === PRIVATE_MODE_QUERY_MESSAGE
+      ) {
+        sendResponse({ privateModeActive: privateModeRef.current });
+        return true;
+      }
+      return false;
+    };
 
-  // Clear this panel's mode when it closes so a later context-menu click
-  // stages content normally again.
-  useEffect(
-    () => () => {
-      void chrome.runtime
-        .sendMessage({
-          type: PRIVATE_MODE_STATE_MESSAGE,
-          active: false,
-          panelId: panelIdRef.current,
-        })
-        .catch(() => undefined);
-    },
-    []
-  );
+    chrome.runtime.onMessage.addListener(listener);
+    return () => chrome.runtime.onMessage.removeListener(listener);
+  }, []);
 
   const runVerification = useCallback(async (input: VerifyInput) => {
     const sequence = ++requestSequence.current;

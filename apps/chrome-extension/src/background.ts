@@ -1,48 +1,11 @@
 import {
   PENDING_STORAGE_KEY,
-  PRIVATE_MODE_STATE_MESSAGE,
+  PRIVATE_MODE_QUERY_MESSAGE,
 } from "./lib/constants.js";
 import type { ContentType, PendingVerification } from "./lib/types.js";
 
-/**
- * Panels currently running in Mode Privat TEE, keyed by panel id.
- *
- * This lives in service-worker memory only — it is never written to
- * `chrome.storage.*`, so enabling Private Mode leaves no trace on disk. The
- * panel owns the toggle and broadcasts its state here; the worker uses it to
- * skip staging a context-menu payload, because staging copies selected page
- * text into `chrome.storage.session`.
- */
-const privateModePanels = new Set<string>();
-
-function isPrivateModeActive(): boolean {
-  return privateModePanels.size > 0;
-}
-
-chrome.runtime.onMessage.addListener(
-  (
-    message: unknown,
-    _sender: chrome.runtime.MessageSender,
-    sendResponse: (response: unknown) => void
-  ): boolean => {
-    if (typeof message !== "object" || message === null) return false;
-    const typed = message as { type?: unknown; active?: unknown; panelId?: unknown };
-
-    if (typed.type !== PRIVATE_MODE_STATE_MESSAGE) return false;
-
-    const panelId = typeof typed.panelId === "string" ? typed.panelId : null;
-    if (!panelId) return false;
-
-    if (typed.active === true) {
-      privateModePanels.add(panelId);
-    } else {
-      privateModePanels.delete(panelId);
-    }
-
-    sendResponse({ ok: true });
-    return true;
-  }
-);
+/** How long the worker waits for the Side Panel to answer the mode query. */
+const PRIVATE_MODE_QUERY_TIMEOUT_MS = 300;
 
 const CONTEXT_MENUS: Array<{
   id: string;
@@ -131,6 +94,37 @@ function openSidePanel(tab: chrome.tabs.Tab): void {
 }
 
 /**
+ * Asks the open Side Panel whether Mode Privat TEE is currently on.
+ *
+ * The panel owns the toggle and is the single source of truth, so the worker
+ * asks it rather than keeping its own copy. A copy would go stale: an MV3
+ * service worker is torn down while idle, and a worker that forgot private
+ * mode was on would stage a context-menu payload — copying selected page text
+ * into `chrome.storage.session`.
+ *
+ * A missing or slow panel is treated as "not private": the toggle lives in
+ * the panel, so a panel that cannot answer is not in private mode. The panel
+ * itself also refuses to consume staged content while private mode is on, so
+ * the fail-closed guarantee does not depend on this answer.
+ */
+async function isPrivateModeActive(): Promise<boolean> {
+  try {
+    const response = await Promise.race([
+      chrome.runtime.sendMessage({ type: PRIVATE_MODE_QUERY_MESSAGE }),
+      new Promise((resolve) =>
+        setTimeout(() => resolve(undefined), PRIVATE_MODE_QUERY_TIMEOUT_MS)
+      ),
+    ]);
+    const active = (response as { privateModeActive?: unknown } | undefined)
+      ?.privateModeActive;
+    return active === true;
+  } catch {
+    // No panel is listening — it may not be open yet.
+    return false;
+  }
+}
+
+/**
  * Stages the context-menu payload for the Side Panel to pick up.
  *
  * In Mode Privat TEE nothing is staged: the selected page text must never
@@ -139,7 +133,7 @@ function openSidePanel(tab: chrome.tabs.Tab): void {
  */
 async function stagePending(pending: PendingVerification): Promise<void> {
   try {
-    if (isPrivateModeActive()) return;
+    if (await isPrivateModeActive()) return;
     await chrome.storage.session.set({ [PENDING_STORAGE_KEY]: pending });
   } catch (error) {
     console.error("[sigi] failed to stage pending verification", error);
