@@ -1,0 +1,16 @@
+{
+  "name": "@sigi/core-api",
+  "version": "0.0.1",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.8",
+    "@sigi/shared-types": "workspace:*",
+    "hono": "^4.6.20"
+  }
+}

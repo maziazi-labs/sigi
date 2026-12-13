@@ -1,0 +1,26 @@
+services:
+  core-api:
+    build: .
+    container_name: sigi-core-api
+    env_file: .env
+    environment:
+      SQLITE_PATH: /data/sigi.db
+    ports:
+      - "8787:8787"
+    volumes:
+      - sigi_data:/data
+    restart: unless-stopped
+
+  telegram-bot:
+    build: .
+    container_name: sigi-telegram-bot
+    command: ["node", "apps/telegram-bot/dist/bot.js"]
+    env_file: .env
+    environment:
+      CORE_API_URL: http://core-api:8787
+    depends_on:
+      - core-api
+    restart: unless-stopped
+
+volumes:
+  sigi_data:

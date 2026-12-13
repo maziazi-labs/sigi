@@ -1,0 +1,37 @@
+# Dependencies & Build Artifacts
+node_modules/
+dist/
+build/
+.astro/
+.wrangler/
+coverage/
+*.tsbuildinfo
+
+# Environment & Local Data
+.env
+.env.local
+.env.*.local
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local Coding-Agent Reference Docs & Context (never pushed to remote)
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+SPEC.md
+PLAN.md
+TASKS.md
+GOLDFISH_REVIEW.md
+.cursor/
+.claude/
+.agent/
+.agents/
+.dev/

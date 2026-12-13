@@ -1,0 +1,15 @@
+{
+  "name": "@sigi/telegram-bot",
+  "version": "0.0.1",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/bot.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@sigi/shared-types": "workspace:*",
+    "grammy": "^1.34.0"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@sigi/benchmarks",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "run": "tsx run-benchmark.ts"
+  }
+}

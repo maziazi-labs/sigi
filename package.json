@@ -1,0 +1,29 @@
+{
+  "name": "sigi-monorepo",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Multi-Surface Truth & Verification Layer powered by 5 Bittensor Subnets",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/maziazi-labs/sigi.git"
+  },
+  "packageManager": "pnpm@10.19.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "vitest run",
+    "build": "pnpm -r --if-present build",
+    "dev:api": "pnpm --filter @sigi/core-api dev",
+    "dev:bot": "pnpm --filter @sigi/telegram-bot dev",
+    "dev:web": "pnpm --filter @sigi/web dev"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  }
+}

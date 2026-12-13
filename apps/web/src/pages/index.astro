@@ -1,0 +1,95 @@
+---
+const title = "Sigi — Multi-Surface Verification Layer";
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <style>
+      :root {
+        --bg: #FAF9F6;
+        --surface: #F2F0EB;
+        --border: #E2DFD7;
+        --text: #141413;
+        --muted: #57554E;
+        --accent: #0F766E;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: Inter, system-ui, -apple-system, sans-serif;
+        line-height: 1.6;
+      }
+      header, main, footer {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 16px;
+        margin-top: 24px;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 20px;
+      }
+      a.btn {
+        display: inline-block;
+        margin-top: 12px;
+        padding: 8px 14px;
+        background: var(--accent);
+        color: #fff;
+        text-decoration: none;
+        border-radius: 8px;
+        font-weight: 600;
+      }
+      code {
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.9em;
+      }
+    </style>
+  </head>
+  <body>
+    <header style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);">
+      <strong>sigi</strong>
+      <nav style="display:flex;gap:16px;">
+        <a href="/">Install</a>
+        <a href="/how-it-works">How It Works</a>
+        <a href="https://github.com/maziazi-labs/sigi">GitHub (Apache-2.0)</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Verify deepfakes, recycled claims, and AI research in one click.</h1>
+      <p style="color:var(--muted);">
+        Powered by 5 Bittensor Subnets (BitMind SN34, Desearch SN22, Trishool SN23, Targon SN4, Chutes SN64).
+      </p>
+      <div class="grid">
+        <div class="card">
+          <h2>1. Telegram Bot</h2>
+          <p>Forward images, text claims, or links directly with zero setup.</p>
+          <a class="btn" href="https://t.me/SigiBot">Open @SigiBot</a>
+        </div>
+        <div class="card">
+          <h2>2. Chrome Extension</h2>
+          <p>Highlight text or right-click images &amp; links in your Side Panel with Private Mode TEE.</p>
+          <a class="btn" href="https://github.com/maziazi-labs/sigi/releases">Download ZIP</a>
+        </div>
+        <div class="card">
+          <h2>3. MCP Server</h2>
+          <p>Connect Claude Desktop, Cursor, Windsurf, or n8n to verified evidence.</p>
+          <code>npx -y @sigi/mcp</code>
+        </div>
+      </div>
+    </main>
+    <footer style="color:var(--muted);border-top:1px solid var(--border);font-size:0.9rem;">
+      Sigi v0.0.1 · Apache License 2.0 · maziazi-labs
+    </footer>
+  </body>
+</html>
