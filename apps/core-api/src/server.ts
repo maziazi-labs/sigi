@@ -167,11 +167,11 @@ function toErrorResponse(error: unknown): {
     };
   }
 
-  // The shared `ErrorCode` enum has no generic server-error code, so the
-  // closest in-enum code is reused while the HTTP status carries the fault.
+  // An unexpected internal failure is reported with its own error code so
+  // the `ErrorCode -> HTTP Status` contract stays exact (SPEC 9.1).
   return {
     status: 500,
-    body: errorBody("INVALID_PAYLOAD", "Unexpected internal error"),
+    body: errorBody("INTERNAL_ERROR", "Unexpected internal error"),
   };
 }
 
@@ -251,7 +251,7 @@ export function createApp(getRuntime: () => Runtime): Hono {
           SN34_BITMIND: global.SN34_BITMIND.remaining,
           SN22_DESEARCH: global.SN22_DESEARCH.remaining,
           // Trishool has no global daily cap, so it is never exhausted.
-          SN23_TRISHOOL: Number.MAX_SAFE_INTEGER,
+          SN23_TRISHOOL: null,
           SN4_TARGON: global.SN4_TARGON.remaining,
           SN64_CHUTES: global.SN64_CHUTES.remaining,
         },
@@ -259,7 +259,10 @@ export function createApp(getRuntime: () => Runtime): Hono {
 
       const parsed = QuotaResponseSchema.safeParse(body);
       if (!parsed.success) {
-        return c.json(errorBody("INVALID_PAYLOAD", "Quota contract violation"), 500);
+        return c.json(
+          errorBody("INTERNAL_ERROR", "Quota contract violation"),
+          500
+        );
       }
       return c.json(parsed.data, 200);
     } catch (error) {
@@ -317,7 +320,7 @@ export function createApp(getRuntime: () => Runtime): Hono {
       const validated = VerdictCardSchema.safeParse(card);
       if (!validated.success) {
         return c.json(
-          errorBody("INVALID_PAYLOAD", "Verdict contract violation"),
+          errorBody("INTERNAL_ERROR", "Verdict contract violation"),
           500
         );
       }
