@@ -1,20 +1,344 @@
 ---
-const title = "How Sigi Works — 5 Bittensor Subnets";
+import Layout from "../layouts/Layout.astro";
 ---
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>{title}</title>
-  </head>
-  <body style="background:#FAF9F6;color:#141413;font-family:Inter,system-ui,sans-serif;max-width:760px;margin:0 auto;padding:24px;line-height:1.6;">
-    <p><a href="/">← Back to Install Hub</a></p>
-    <h1>How Sigi Works Under the Hood</h1>
-    <p>Sigi separates verification into two isolated pipelines:</p>
-    <ul>
-      <li><strong>Standard Multi-Signal Path</strong>: BitMind (SN34) image forensics + Desearch (SN22) live X/web evidence + Trishool (SN23) scam guard + Chutes (SN64) evidence evaluation &amp; synthesis + deterministic anti-false-SAFE guardrails.</li>
-      <li><strong>Private Mode TEE Path</strong>: Single-hop, fail-closed, no-cache, no-log execution exclusively on Targon (SN4) Confidential Compute for sensitive text/transcripts.</li>
-    </ul>
-  </body>
-</html>
+
+<Layout
+  title="How Sigi Works — Two Isolated Pipelines"
+  description="How Sigi orchestrates five Bittensor subnets across a standard multi-signal path and an isolated Private Mode TEE path, plus the Phase 4 benchmark status."
+  current="/how-it-works"
+>
+  <section aria-labelledby="paths-title">
+    <h1 id="paths-title">Two isolated pipelines, one verdict format</h1>
+    <p class="lede">
+      Sigi never mixes the public multi-signal path with private processing. The standard path
+      combines four subnets around a deterministic consensus step. Private Mode TEE is a
+      single-hop path to one confidential-compute subnet, with no caching and no other subnet
+      involved.
+    </p>
+
+    <div class="path-grid">
+      <article class="card path-card" aria-labelledby="standard-title">
+        <h2 id="standard-title">Standard multi-signal path</h2>
+        <p class="path-note">Text, URL, and image. Cached by SHA-256 with in-flight coalescing.</p>
+        <ol class="flow" aria-label="Standard multi-signal steps">
+          <li class="flow-step">
+            <span class="flow-title">Input</span>
+            <span class="flow-body">text · URL · image (up to 10 MB)</span>
+          </li>
+          <li class="flow-step">
+            <span class="flow-title">Primary evidence</span>
+            <ul class="flow-branches">
+              <li><span class="chip">SN34 · BitMind</span> image forensics</li>
+              <li><span class="chip">SN22 · Desearch</span> live X/web evidence</li>
+            </ul>
+          </li>
+          <li class="flow-step">
+            <span class="flow-title">Risk signal</span>
+            <ul class="flow-branches">
+              <li><span class="chip">SN23 · Trishool</span> scam and phishing intent</li>
+            </ul>
+          </li>
+          <li class="flow-step">
+            <span class="flow-title">Synthesis</span>
+            <span class="flow-body">
+              <span class="chip">SN64 · Chutes</span> evidence risk and citations
+            </span>
+          </li>
+          <li class="flow-step flow-final">
+            <span class="flow-title">Deterministic guardrails</span>
+            <span class="flow-body">consensus.ts → Verdict Card</span>
+          </li>
+        </ol>
+        <ul class="guards">
+          <li>
+            <strong>False-SAFE cap:</strong> if the primary subnet for the modality is not
+            <code>ok</code>, the verdict becomes UNVERIFIED unless a DANGER override already
+            fired — it can never be SAFE.
+          </li>
+          <li>
+            <strong>Zero-weight guard:</strong> when all effective weights are zero, the result
+            is UNVERIFIED with <code>trust_score: null</code>.
+          </li>
+          <li>
+            <strong>Override order:</strong> malicious scam intent, then high-confidence
+            deepfake, then recycled-media context.
+          </li>
+        </ul>
+      </article>
+
+      <article class="card path-card" aria-labelledby="tee-title">
+        <h2 id="tee-title">Private Mode TEE path</h2>
+        <p class="path-note">Text only. Server-relayed, zero-retention confidential compute.</p>
+        <ol class="flow" aria-label="Private Mode TEE steps">
+          <li class="flow-step">
+            <span class="flow-title">Input</span>
+            <span class="flow-body">
+              text with <code>private_mode_tee: true</code> (Chrome Side Panel or MCP
+              <code>private_verify</code>)
+            </span>
+          </li>
+          <li class="flow-step">
+            <span class="flow-title">Single hop</span>
+            <span class="flow-body">
+              <span class="chip">SN4 · Targon</span> confidential compute
+            </span>
+          </li>
+          <li class="flow-step flow-final">
+            <span class="flow-title">Verdict Card</span>
+            <span class="flow-body">
+              trust score with <code>private_mode_used: true</code> and no external sources
+            </span>
+          </li>
+        </ol>
+        <ul class="guards">
+          <li>
+            Cache and singleflight are bypassed on this path, and its payload fields are
+            redacted from logs.
+          </li>
+          <li>
+            <strong>Fail closed:</strong> a Targon failure returns
+            <code>503 PRIVATE_TEE_UNAVAILABLE</code>. It never silently falls back to the
+            standard path.
+          </li>
+          <li>
+            <strong>Text only:</strong> Telegram or any non-text input returns
+            <code>422 PRIVATE_TEE_TEXT_ONLY</code>.
+          </li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="thresholds-title">
+    <h2 id="thresholds-title">Verdict thresholds</h2>
+    <p class="lede">
+      Risk is aggregated in <code>consensus.ts</code>. The trust score shown to users is
+      <code>round((1 − risk) × 100)</code>; UNVERIFIED always reports
+      <code>trust_score: null</code> and <code>confidence: 0.0</code>.
+    </p>
+    <div class="card table-wrap">
+      <table>
+        <caption>Final risk score to verdict mapping.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Final risk score</th>
+            <th scope="col">Verdict</th>
+            <th scope="col">What it means</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row"><code>&lt; 0.30</code></th>
+            <td><span class="verdict-pill pill-safe">SAFE</span></td>
+            <td>No meaningful manipulation, recycling, or scam signal.</td>
+          </tr>
+          <tr>
+            <th scope="row"><code>0.30 – 0.69</code></th>
+            <td><span class="verdict-pill pill-suspicious">SUSPICIOUS</span></td>
+            <td>Conflicting or partial evidence. Check the reasons before sharing.</td>
+          </tr>
+          <tr>
+            <th scope="row"><code>≥ 0.70</code></th>
+            <td><span class="verdict-pill pill-danger">DANGER</span></td>
+            <td>Strong manipulation, recycling, or scam intent signal.</td>
+          </tr>
+          <tr>
+            <th scope="row">No usable signal</th>
+            <td><span class="verdict-pill pill-unverified">UNVERIFIED</span></td>
+            <td>Primary signal missing or timed out. Never presented as SAFE.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="benchmark-title" id="benchmarks">
+    <h2 id="benchmark-title">Phase 4 benchmark: results pending</h2>
+    <p class="lede">
+      No accuracy, latency, or cost figure is claimed on this page before it is measured. The
+      suites below are planned for Phase 4; measured values will be published in
+      <code>benchmarks/RESULTS.md</code> and linked here afterwards.
+    </p>
+    <div class="card table-wrap">
+      <table>
+        <caption>Planned Phase 4 benchmark suites. Published result stays empty until measured.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Suite</th>
+            <th scope="col">Planned sample</th>
+            <th scope="col">Published result</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Text and URL claims</th>
+            <td>50 prompts</td>
+            <td><span class="pending">Pending Phase 4</span></td>
+          </tr>
+          <tr>
+            <th scope="row">Unique images</th>
+            <td>15 images</td>
+            <td><span class="pending">Pending Phase 4</span></td>
+          </tr>
+          <tr>
+            <th scope="row">Cache-hit replay</th>
+            <td>15 cached items</td>
+            <td><span class="pending">Pending Phase 4</span></td>
+          </tr>
+          <tr>
+            <th scope="row">Latency</th>
+            <td>p50 and p95 per surface</td>
+            <td><span class="pending">Pending Phase 4</span></td>
+          </tr>
+          <tr>
+            <th scope="row">Web2 cost comparison</th>
+            <td>Public list prices</td>
+            <td><span class="pending">Pending Phase 4</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="cta-title">
+    <h2 id="cta-title">Ready to try it?</h2>
+    <p class="lede">Install Sigi on Telegram, Chrome, or MCP in under a minute.</p>
+    <p>
+      <a class="btn" href="/">Open the Install Hub</a>
+    </p>
+  </section>
+</Layout>
+
+<style>
+  .path-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 20px;
+    margin-top: 28px;
+  }
+
+  .path-card {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .path-note {
+    margin-top: -6px;
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+
+  .flow {
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .flow-step {
+    padding: 12px 14px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .flow-step + .flow-step {
+    margin-top: 26px;
+    position: relative;
+  }
+
+  .flow-step + .flow-step::before {
+    content: "↓";
+    position: absolute;
+    top: -24px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: var(--muted);
+    font-size: 1rem;
+    line-height: 1;
+  }
+
+  .flow-title {
+    display: block;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+
+  .flow-body {
+    display: block;
+  }
+
+  .flow-branches {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 6px;
+  }
+
+  .flow-final {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .guards {
+    margin: 20px 0 0;
+    padding-left: 1.1em;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .guards li {
+    margin-bottom: 8px;
+  }
+
+  .guards strong {
+    color: var(--text);
+  }
+
+  .table-wrap {
+    padding: 16px 20px;
+    overflow-x: auto;
+  }
+
+  .verdict-pill {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 999px;
+    color: #fff;
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
+  .pill-safe {
+    background: var(--verdict-safe);
+  }
+
+  .pill-suspicious {
+    background: var(--verdict-suspicious);
+  }
+
+  .pill-danger {
+    background: var(--verdict-danger);
+  }
+
+  .pill-unverified {
+    background: var(--verdict-unverified);
+  }
+
+  .pending {
+    display: inline-block;
+    padding: 2px 10px;
+    border: 1px dashed var(--border);
+    border-radius: 999px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 0.78rem;
+  }
+</style>
