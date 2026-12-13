@@ -2,7 +2,7 @@
 interface Props {
   title: string;
   description: string;
-  current: "/" | "/how-it-works";
+  current?: "/" | "/how-it-works";
 }
 
 const { title, description, current } = Astro.props;
@@ -36,8 +36,8 @@ const { title, description, current } = Astro.props;
     </main>
     <footer class="site-footer">
       <p>
-        Sigi v0.0.1 · Apache License 2.0 · Built on five Bittensor subnets (SN34, SN22, SN23,
-        SN4, SN64).
+        Sigi · Apache License 2.0 · Built on five Bittensor subnets (SN34, SN22, SN23, SN4,
+        SN64).
       </p>
       <p>
         <a href="https://github.com/maziazi-labs/sigi/blob/main/LICENSE" rel="noopener">
@@ -263,14 +263,26 @@ const { title, description, current } = Astro.props;
   }
 
   .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     background: transparent;
-    border-color: currentColor;
+    border: 1px solid currentColor;
+    border-radius: 8px;
     color: var(--text);
+    font: inherit;
     font-family: var(--mono);
     font-size: 0.85rem;
     font-weight: 500;
     padding: 6px 12px;
     margin: 0;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .btn-secondary:hover {
+    border-color: var(--accent);
+    color: var(--accent);
   }
 
   .chip {

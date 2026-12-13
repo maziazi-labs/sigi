@@ -1,0 +1,38 @@
+---
+import Layout from "../layouts/Layout.astro";
+---
+
+<Layout
+  title="Page not found — Sigi"
+  description="This Sigi page does not exist. Return to the Install Hub or read how the two verification pipelines work."
+>
+  <section aria-labelledby="not-found-title">
+    <p class="eyebrow">404</p>
+    <h1 id="not-found-title">That page does not exist.</h1>
+    <p class="lede">
+      The link may be mistyped or out of date. Everything Sigi publishes lives on two pages.
+    </p>
+    <p class="actions">
+      <a class="btn" href="/">Open the Install Hub</a>
+      <a class="btn-secondary" href="/how-it-works">How Sigi works</a>
+    </p>
+  </section>
+</Layout>
+
+<style>
+  .eyebrow {
+    margin: 0 0 12px;
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 24px;
+  }
+</style>

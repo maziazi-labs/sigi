@@ -91,7 +91,10 @@ import Layout from "../layouts/Layout.astro";
           </li>
         </ol>
         <ul class="guards">
-          <li>Cache, singleflight, and payload logs are bypassed for this path.</li>
+          <li>
+            Cache and singleflight are bypassed on this path, and its payload fields are
+            redacted from logs.
+          </li>
           <li>
             <strong>Fail closed:</strong> a Targon failure returns
             <code>503 PRIVATE_TEE_UNAVAILABLE</code>. It never silently falls back to the
