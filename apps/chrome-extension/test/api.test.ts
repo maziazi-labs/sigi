@@ -110,7 +110,7 @@ describe("verify() in Mode Privat TEE", () => {
     expect(card.private_mode_used).toBe(true);
 
     const body = JSON.parse(
-      (fetchMock.mock.calls[0][1] as { body: string }).body
+      (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body
     );
     expect(body.options.private_mode_tee).toBe(true);
     expect(body.content_type).toBe("text");
