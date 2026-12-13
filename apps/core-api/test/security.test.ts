@@ -54,6 +54,7 @@ import {
   isBlockedIp,
   type HostResolver,
 } from "../src/security/ssrf.js";
+import { createApp } from "../src/server.js";
 
 const AUTH_CONFIG: AuthConfig = {
   internalBotApiKey: "internal-secret-key",
@@ -318,18 +319,57 @@ describe("HTTP headers, CORS, body limits, kill-switch, log redaction", () => {
     expect(payload.error.code).toBe("MEDIA_TOO_LARGE");
   });
 
-  it("returns 503 immediately when the maintenance kill-switch is on", async () => {
+  it("maintenance kill-switch reacts to runtime env toggles and exempts /health", async () => {
+    const env: NodeJS.ProcessEnv = {};
     const app = new Hono();
-    app.use("*", maintenanceKillSwitch({ SIGI_MAINTENANCE_MODE: "true" }));
+    app.use("*", maintenanceKillSwitch(env));
     app.get("/health", (c) => c.text("ok"));
-    app.post("/v1/verify", (c) => c.text("should not run"));
+    let upstreamCalls = 0;
+    app.post("/v1/verify", (c) => {
+      upstreamCalls += 1;
+      return c.text("ran");
+    });
 
+    expect((await app.request("/v1/verify", { method: "POST" })).status).toBe(200);
+    expect(upstreamCalls).toBe(1);
+
+    // Same middleware instance: flipping the env must take effect immediately.
+    env.SIGI_MAINTENANCE_MODE = "true";
     const blocked = await app.request("/v1/verify", { method: "POST" });
     expect(blocked.status).toBe(503);
     expect(blocked.headers.get("retry-after")).toBe("60");
+    expect(await blocked.json()).toMatchObject({
+      error: { code: "MAINTENANCE_MODE" },
+    });
+    expect(upstreamCalls).toBe(1);
 
-    const health = await app.request("/health");
-    expect(health.status).toBe(200);
+    expect((await app.request("/health")).status).toBe(200);
+
+    env.SIGI_MAINTENANCE_MODE = "false";
+    expect((await app.request("/v1/verify", { method: "POST" })).status).toBe(200);
+    expect(upstreamCalls).toBe(2);
+  });
+
+  it("mounts the kill-switch in the real app before any runtime work", async () => {
+    process.env.SIGI_MAINTENANCE_MODE = "true";
+    try {
+      const app = createApp(() => {
+        throw new Error("runtime must not be touched during maintenance");
+      });
+
+      const blocked = await app.request("/v1/verify", { method: "POST" });
+      expect(blocked.status).toBe(503);
+      expect(await blocked.json()).toMatchObject({
+        error: { code: "MAINTENANCE_MODE" },
+      });
+
+      // /health is exempt: it reaches its handler instead of the kill-switch.
+      const health = await app.request("/health");
+      const body = (await health.json()) as { status?: string };
+      expect(body.status).toBe("down");
+    } finally {
+      delete process.env.SIGI_MAINTENANCE_MODE;
+    }
   });
 
   it("redacts API keys, bearer tokens, and private-mode payloads", () => {
