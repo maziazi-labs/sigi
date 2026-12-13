@@ -3,6 +3,7 @@ import {
   buildVerifyRequest,
   guessMimeType,
   validateVerifyInput,
+  PRIVATE_TEE_TEXT_ONLY_MESSAGE,
 } from "../src/lib/request.js";
 import { VerifyRequestSchema } from "@sigi/shared-types";
 
@@ -93,6 +94,51 @@ describe("validateVerifyInput", () => {
     ).toMatch(/http\(s\)/);
     expect(
       validateVerifyInput({ type: "image", mediaUrl: "https://cdn.test/a.jpg" })
+    ).toBeNull();
+  });
+});
+
+describe("Mode Privat TEE", () => {
+  it("flags the request as private for text input", () => {
+    const request = buildVerifyRequest(
+      { type: "text", text: "sensitive transcript" },
+      { privateModeTee: true }
+    );
+
+    expect(VerifyRequestSchema.safeParse(request).success).toBe(true);
+    expect(request.options.private_mode_tee).toBe(true);
+    expect(request.content_type).toBe("text");
+  });
+
+  it("rejects non-text content in private mode", () => {
+    expect(() =>
+      buildVerifyRequest(
+        { type: "url", url: "https://example.com/a" },
+        { privateModeTee: true }
+      )
+    ).toThrow(PRIVATE_TEE_TEXT_ONLY_MESSAGE);
+
+    expect(() =>
+      buildVerifyRequest(
+        { type: "image", mediaUrl: "https://cdn.test/a.jpg" },
+        { privateModeTee: true }
+      )
+    ).toThrow(PRIVATE_TEE_TEXT_ONLY_MESSAGE);
+  });
+
+  it("surfaces the text-only rule through input validation", () => {
+    expect(
+      validateVerifyInput(
+        { type: "url", url: "https://example.com/a" },
+        { privateModeTee: true }
+      )
+    ).toBe(PRIVATE_TEE_TEXT_ONLY_MESSAGE);
+
+    expect(
+      validateVerifyInput(
+        { type: "text", text: "sensitive transcript" },
+        { privateModeTee: true }
+      )
     ).toBeNull();
   });
 });

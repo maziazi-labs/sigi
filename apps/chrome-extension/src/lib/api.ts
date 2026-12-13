@@ -53,17 +53,19 @@ export async function resolveApiKey(): Promise<string> {
 
 export interface VerifyOptions {
   signal?: AbortSignal;
+  /** Mode Privat TEE: text-only request; never falls back to public subnets. */
+  privateModeTee?: boolean;
 }
 
 export async function verify(
   input: VerifyInput,
   options: VerifyOptions = {}
 ): Promise<VerdictCard> {
-  const invalid = validateVerifyInput(input);
+  const invalid = validateVerifyInput(input, options);
   if (invalid) throw new SigiApiError("INVALID_INPUT", invalid);
 
   const apiKey = await resolveApiKey();
-  const body = buildVerifyRequest(input);
+  const body = buildVerifyRequest(input, options);
   const baseUrl = CORE_API_BASE_URL.replace(/\/+$/, "");
 
   const controller = new AbortController();

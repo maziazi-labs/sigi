@@ -30,8 +30,23 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
+export const PRIVATE_TEE_TEXT_ONLY_MESSAGE =
+  "Private Mode TEE accepts text only. Switch to Text or turn Private Mode off.";
+
+export interface RequestOptions {
+  /** Mode Privat TEE: text-only, never persisted on this device. */
+  privateModeTee?: boolean;
+}
+
 /** Client-side mirror of the Core API hard caps; SSRF enforcement stays server-side. */
-export function validateVerifyInput(input: VerifyInput): string | null {
+export function validateVerifyInput(
+  input: VerifyInput,
+  options: RequestOptions = {}
+): string | null {
+  if (options.privateModeTee && input.type !== "text") {
+    return PRIVATE_TEE_TEXT_ONLY_MESSAGE;
+  }
+
   switch (input.type) {
     case "text": {
       const text = input.text?.trim() ?? "";
@@ -61,11 +76,19 @@ export function validateVerifyInput(input: VerifyInput): string | null {
   }
 }
 
-export function buildVerifyRequest(input: VerifyInput): VerifyRequest {
+export function buildVerifyRequest(
+  input: VerifyInput,
+  options: RequestOptions = {}
+): VerifyRequest {
+  const privateModeTee = options.privateModeTee === true;
+  if (privateModeTee && input.type !== "text") {
+    throw new Error(PRIVATE_TEE_TEXT_ONLY_MESSAGE);
+  }
+
   const base = {
     request_id: crypto.randomUUID(),
     surface: "chrome_extension" as const,
-    options: { private_mode_tee: false, language: "id" as const },
+    options: { private_mode_tee: privateModeTee, language: "id" as const },
   };
 
   switch (input.type) {
