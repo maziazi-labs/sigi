@@ -534,4 +534,25 @@ describe("HTTP routes (SPEC 9.1 / 9.2)", () => {
     const body = await response.json();
     expect(body.sqlite).toBe("error");
   });
+
+  it("returns 413 when the request body exceeds the transport limit", async () => {
+    const oversized = "x".repeat(6 * 1024 * 1024 + 1024);
+    const response = await app.request("/v1/verify", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": "public-key",
+      },
+      body: JSON.stringify({
+        request_id: REQUEST_ID,
+        surface: "chrome_extension",
+        content_type: "text",
+        payload: { text: oversized },
+      }),
+    });
+
+    expect(response.status).toBe(413);
+    const body = await response.json();
+    expect(body.error.code).toBe("MEDIA_TOO_LARGE");
+  });
 });

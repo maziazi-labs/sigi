@@ -25,6 +25,7 @@ import {
   type AuthConfig,
 } from "./security/auth.js";
 import { CircuitBreakerRegistry } from "./security/circuitBreaker.js";
+import { bodySizeGuard } from "./security/headers.js";
 import {
   GlobalDailyCapError,
   QuotaExceededError,
@@ -183,6 +184,10 @@ function remoteAddressOf(c: Context): string | null {
 
 export function createApp(getRuntime: () => Runtime): Hono {
   const app = new Hono();
+
+  // Hard input cap at the transport layer (SPEC 3.4): oversized bodies are
+  // rejected with 413 MEDIA_TOO_LARGE before they are buffered in full.
+  app.use("*", bodySizeGuard());
 
   app.get("/health", (c) => {
     let active: Runtime;
