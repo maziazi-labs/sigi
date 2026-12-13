@@ -11,6 +11,10 @@
   "dependencies": {
     "@hono/node-server": "^1.13.8",
     "@sigi/shared-types": "workspace:*",
+    "better-sqlite3": "^13.2.0",
     "hono": "^4.6.20"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0"
   }
 }
