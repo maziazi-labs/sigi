@@ -1,0 +1,83 @@
+{
+  "subnet": "SN64_CHUTES",
+  "mode": "standard",
+  "base_url": "https://llm.chutes.ai",
+  "auth": {
+    "header": "Authorization",
+    "scheme": "Bearer"
+  },
+  "operations": {
+    "chat_completions": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "scenarios": {
+        "ok": {
+          "latency_ms": 1180,
+          "http_status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "id": "chatcmpl-fixture-chutes-ok",
+            "object": "chat.completion",
+            "created": 1765600000,
+            "model": "deepseek-ai/DeepSeek-V3-0324",
+            "choices": [
+              {
+                "index": 0,
+                "message": {
+                  "role": "assistant",
+                  "content": "{\"evidence_risk\":0.18,\"headline\":\"Klaim didukung sumber primer\",\"reasons\":[\"Dua sumber independen melaporkan peristiwa yang sama.\",\"Tanggal publikasi konsisten dengan klaim.\",\"Tidak ada indikasi gambar atau tautan daur ulang.\"]}"
+                },
+                "finish_reason": "stop"
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 512,
+              "completion_tokens": 96,
+              "total_tokens": 608
+            }
+          }
+        },
+        "timeout": {
+          "latency_ms": 8000,
+          "error": "ETIMEDOUT"
+        },
+        "429": {
+          "latency_ms": 45,
+          "http_status": 429,
+          "headers": {
+            "content-type": "application/json",
+            "retry-after": "30"
+          },
+          "body": {
+            "error": {
+              "message": "Rate limit reached for requests",
+              "type": "rate_limit_error",
+              "code": "rate_limit_exceeded"
+            }
+          }
+        },
+        "500": {
+          "latency_ms": 100,
+          "http_status": 500,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "error": {
+              "message": "Internal server error",
+              "type": "server_error",
+              "code": "internal_error"
+            }
+          }
+        }
+      }
+    }
+  },
+  "meta": {
+    "source": "https://chutes.ai/docs/getting-started/running-a-chute",
+    "verified_at": "2026-12-13",
+    "notes": "OpenAI-compatible chat completions verified live at https://llm.chutes.ai/v1/models. The assistant message carries the JSON string {evidence_risk, headline, reasons[3]} requested via response_format json_object."
+  }
+}
