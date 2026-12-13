@@ -36,6 +36,11 @@ services:
     depends_on:
       core-api:
         condition: service_healthy
+    # The image carries the core-api health probe, but the bot exposes no HTTP
+    # endpoint, so the inherited probe would always fail and mark this
+    # container unhealthy.
+    healthcheck:
+      disable: true
     restart: unless-stopped
 
 volumes:
