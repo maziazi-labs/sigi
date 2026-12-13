@@ -1,0 +1,61 @@
+{
+  "subnet": "SN34_BITMIND",
+  "mode": "standard",
+  "base_url": "https://api.bitmind.ai",
+  "auth": {
+    "header": "Authorization",
+    "scheme": "Bearer"
+  },
+  "operations": {
+    "detect_image": {
+      "method": "POST",
+      "path": "/detect-image",
+      "scenarios": {
+        "ok": {
+          "latency_ms": 420,
+          "http_status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "isAI": false,
+            "confidence": 0.12,
+            "similarity": 0.05,
+            "objectKey": "fixtures/bitmind-ok.jpg"
+          }
+        },
+        "timeout": {
+          "latency_ms": 10000,
+          "error": "ETIMEDOUT"
+        },
+        "429": {
+          "latency_ms": 45,
+          "http_status": 429,
+          "headers": {
+            "content-type": "application/json",
+            "retry-after": "60",
+            "x-ratelimit-remaining": "0"
+          },
+          "body": {
+            "detail": "Rate limit exceeded. Retry after 60 seconds."
+          }
+        },
+        "500": {
+          "latency_ms": 80,
+          "http_status": 500,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "detail": "Internal Server Error"
+          }
+        }
+      }
+    }
+  },
+  "meta": {
+    "source": "https://docs.bitmind.ai/api-reference/api/detect-image.md",
+    "verified_at": "2026-12-13",
+    "notes": "Verified against official docs. SPEC section 9.5 lists POST /oracle/v1/detect-image, but the live docs expose POST /detect-image. `confidence` is the synthetic-media probability mapped to r_SN34."
+  }
+}

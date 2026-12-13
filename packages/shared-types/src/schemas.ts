@@ -87,6 +87,7 @@ export const ErrorCodeSchema = z.enum([
   "QUOTA_EXCEEDED",
   "GLOBAL_DAILY_CAP_REACHED",
   "PRIVATE_TEE_UNAVAILABLE",
+  "INTERNAL_ERROR",
 ]);
 
 export const ErrorResponseSchema = z.object({
@@ -174,7 +175,12 @@ export const QuotaResponseSchema = z.object({
     limit: z.number().int(),
     reset_at_unix: z.number().int(),
   }),
-  global_subnet_remaining: z.record(SubnetIdSchema, z.number().int().nonnegative()),
+  // `null` means the subnet has no global daily cap, so it can never be
+  // exhausted (SPEC 3.4 only caps the metered subnets).
+  global_subnet_remaining: z.record(
+    SubnetIdSchema,
+    z.number().int().nonnegative().nullable()
+  ),
 });
 
 export const HealthResponseSchema = z.object({
