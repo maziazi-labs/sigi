@@ -396,9 +396,14 @@ describe("Core API end-to-end (HTTP -> SQLite -> Jalur A & B -> quota/SSRF)", ()
     expect(body.verdict.status).toBe("UNVERIFIED");
     expect(body.verdict.trust_score).toBeNull();
     expect(body.verdict.confidence).toBe(0);
+    const desearch = body.signals.find(
+      (signal: { subnet: string }) => signal.subnet === "SN22_DESEARCH"
+    );
     const chutes = body.signals.find(
       (signal: { subnet: string }) => signal.subnet === "SN64_CHUTES"
     );
+    // The evidence subnet answered; only the evaluator failed.
+    expect(desearch.status).toBe("ok");
     expect(chutes.status).not.toBe("ok");
   });
 
