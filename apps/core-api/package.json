@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@sigi/shared-types": "workspace:*",
     "better-sqlite3": "^13.2.0",
     "hono": "^4.6.20",
