@@ -1,5 +1,9 @@
 services:
   core-api:
+    # The image is published to GHCR on every tagged release (SPEC 8.3), so a
+    # VPS can `docker compose pull` instead of building from source. `build`
+    # stays so a local checkout still runs without a published tag.
+    image: ghcr.io/maziazi-labs/sigi:${SIGI_IMAGE_TAG:-latest}
     build: .
     container_name: sigi-core-api
     env_file: .env
@@ -9,9 +13,20 @@ services:
       - "8787:8787"
     volumes:
       - sigi_data:/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8787/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     restart: unless-stopped
 
   telegram-bot:
+    image: ghcr.io/maziazi-labs/sigi:${SIGI_IMAGE_TAG:-latest}
     build: .
     container_name: sigi-telegram-bot
     command: ["node", "apps/telegram-bot/dist/bot.js"]
@@ -19,7 +34,13 @@ services:
     environment:
       CORE_API_URL: http://core-api:8787
     depends_on:
-      - core-api
+      core-api:
+        condition: service_healthy
+    # The image carries the core-api health probe, but the bot exposes no HTTP
+    # endpoint, so the inherited probe would always fail and mark this
+    # container unhealthy.
+    healthcheck:
+      disable: true
     restart: unless-stopped
 
 volumes:
