@@ -1,10 +1,21 @@
 #!/usr/bin/env node
-import { SIGI_MCP_TOOLS } from "./tools.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { registerSigiTools, resolveConfig } from "./tools.js";
 
-export function listRegisteredTools(): string[] {
-  return Object.keys(SIGI_MCP_TOOLS);
-}
+export * from "./tools.js";
 
-if (process.argv.includes("--list-tools")) {
-  console.log(JSON.stringify(listRegisteredTools()));
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const config = resolveConfig();
+  serveStdio(
+    () => {
+      const server = new McpServer(
+        { name: "sigi", version: "0.1.0" },
+        { capabilities: { tools: {} } }
+      );
+      registerSigiTools(server, config);
+      return server;
+    },
+    { onerror: (error) => console.error("[sigi-mcp]", error.message) }
+  );
 }

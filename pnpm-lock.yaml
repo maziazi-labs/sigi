@@ -79,6 +79,9 @@ importers:
 
   apps/mcp-server:
     dependencies:
+      '@modelcontextprotocol/server':
+        specifier: ^2.5.0
+        version: 2.5.0
       '@sigi/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
