@@ -20,7 +20,8 @@ RUN pnpm --filter @sigi/shared-types build \
 FROM node:22-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
-COPY --from=builder /app ./
-RUN mkdir -p /data
+COPY --from=builder --chown=node:node /app ./
+RUN mkdir -p /data && chown -R node:node /data
+USER node
 EXPOSE 8787
 CMD ["node", "apps/core-api/dist/server.js"]
