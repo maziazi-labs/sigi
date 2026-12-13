@@ -120,6 +120,8 @@ jobs:
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @sigi/web build
+      - run: pnpm --filter @sigi/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @sigi/web test:e2e
 
   cloudflare-ready:
     name: cloudflare ready
