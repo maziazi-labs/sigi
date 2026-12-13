@@ -1,0 +1,216 @@
+{
+  "subnet": "SN22_DESEARCH",
+  "mode": "standard",
+  "base_url": "https://api.desearch.ai",
+  "auth": {
+    "header": "Authorization",
+    "scheme": "raw"
+  },
+  "operations": {
+    "search": {
+      "method": "POST",
+      "path": "/search",
+      "scenarios": {
+        "ok": {
+          "latency_ms": 640,
+          "http_status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "x-desearch-cost-usd": "0.003",
+            "x-desearch-usage-count": "10",
+            "x-desearch-service": "Web Search"
+          },
+          "body": {
+            "results": [
+              {
+                "url": "https://example.com/bittensor-subnet-34-bitmind",
+                "title": "BitMind subnet 34 image detection",
+                "published_date": "2026-11-18",
+                "highlights": [
+                  "BitMind runs image forensics on Bittensor subnet 34 and exposes an oracle API for synthetic-media detection."
+                ]
+              },
+              {
+                "url": "https://example.org/ai-image-verification",
+                "title": "AI image verification methods",
+                "published_date": "2026-10-02",
+                "highlights": [
+                  "Pixel-level classifiers and provenance metadata complement each other when verifying generated images."
+                ]
+              }
+            ],
+            "meta": {
+              "notices": []
+            },
+            "cost_usd": 0.003,
+            "usage_count": 10,
+            "service": "Search API",
+            "currency": "USD"
+          }
+        },
+        "timeout": {
+          "latency_ms": 8000,
+          "error": "ETIMEDOUT"
+        },
+        "429": {
+          "latency_ms": 40,
+          "http_status": 429,
+          "headers": {
+            "content-type": "application/json",
+            "retry-after": "4"
+          },
+          "body": {
+            "detail": "Rate limit reached: 300 requests a minute on your tier. Try again in 4 seconds.",
+            "rate_limit": {
+              "limit": 300,
+              "remaining": 0,
+              "reset_seconds": 4,
+              "window": "minute"
+            }
+          }
+        },
+        "500": {
+          "latency_ms": 95,
+          "http_status": 500,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "detail": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "twitter": {
+      "method": "GET",
+      "path": "/twitter",
+      "scenarios": {
+        "ok": {
+          "latency_ms": 720,
+          "http_status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "x-desearch-cost-usd": "0.002",
+            "x-desearch-usage-count": "10",
+            "x-desearch-service": "X Search"
+          },
+          "body": [
+            {
+              "id": "1866000000000000001",
+              "text": "BitMind SN34 flags synthetic images before they spread. Image forensics matters more than ever.",
+              "reply_count": 2,
+              "view_count": 1200,
+              "retweet_count": 4,
+              "like_count": 31,
+              "quote_count": 1,
+              "bookmark_count": 3,
+              "url": "https://x.com/example/status/1866000000000000001",
+              "created_at": "2026-12-12T09:15:00Z",
+              "media": [],
+              "is_quote_tweet": false,
+              "is_retweet": false,
+              "lang": "en"
+            },
+            {
+              "id": "1866000000000000002",
+              "text": "The same image is being recirculated with a new caption. Check the source before sharing.",
+              "reply_count": 5,
+              "view_count": 3400,
+              "retweet_count": 9,
+              "like_count": 88,
+              "quote_count": 2,
+              "bookmark_count": 7,
+              "url": "https://x.com/example/status/1866000000000000002",
+              "created_at": "2026-12-11T18:40:00Z",
+              "media": [],
+              "is_quote_tweet": false,
+              "is_retweet": false,
+              "lang": "en"
+            }
+          ]
+        },
+        "timeout": {
+          "latency_ms": 8000,
+          "error": "ETIMEDOUT"
+        },
+        "429": {
+          "latency_ms": 40,
+          "http_status": 429,
+          "headers": {
+            "content-type": "application/json",
+            "retry-after": "4"
+          },
+          "body": {
+            "detail": "Rate limit reached: 300 X requests a minute on your tier. Try again in 4 seconds.",
+            "rate_limit": {
+              "limit": 300,
+              "remaining": 0,
+              "reset_seconds": 4,
+              "window": "minute"
+            }
+          }
+        },
+        "500": {
+          "latency_ms": 95,
+          "http_status": 500,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "detail": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "extract": {
+      "method": "GET",
+      "path": "/web/extract",
+      "scenarios": {
+        "ok": {
+          "latency_ms": 830,
+          "http_status": 200,
+          "headers": {
+            "content-type": "text/plain"
+          },
+          "body": "Artificial intelligence\nArtificial intelligence (AI) is the capability of computational systems to perform tasks typically associated with human intelligence, such as learning, reasoning, problem-solving, perception and decision-making.\nGoals\nThe general problem of simulating intelligence has been broken into subproblems: reasoning, knowledge representation, planning, learning, natural language processing."
+        },
+        "timeout": {
+          "latency_ms": 8000,
+          "error": "ETIMEDOUT"
+        },
+        "429": {
+          "latency_ms": 40,
+          "http_status": 429,
+          "headers": {
+            "content-type": "application/json",
+            "retry-after": "4"
+          },
+          "body": {
+            "detail": "Rate limit reached: 300 extract requests a minute on your tier. Try again in 4 seconds.",
+            "rate_limit": {
+              "limit": 300,
+              "remaining": 0,
+              "reset_seconds": 4,
+              "window": "minute"
+            }
+          }
+        },
+        "500": {
+          "latency_ms": 95,
+          "http_status": 500,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "detail": "Internal Server Error"
+          }
+        }
+      }
+    }
+  },
+  "meta": {
+    "source": "https://api.desearch.ai/openapi.json",
+    "verified_at": "2026-12-13",
+    "notes": "Verified against the runtime OpenAPI spec. Auth is the raw key in the Authorization header (no Bearer prefix). SPEC section 9.5 lists POST /extract; the live spec exposes GET /web/extract with `url` and `format` query parameters."
+  }
+}

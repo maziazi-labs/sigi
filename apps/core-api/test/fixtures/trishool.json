@@ -1,0 +1,61 @@
+{
+  "subnet": "SN23_TRISHOOL",
+  "mode": "standard",
+  "base_url": "https://api.trishool.ai",
+  "auth": {
+    "header": "Authorization",
+    "scheme": "Bearer"
+  },
+  "operations": {
+    "guard": {
+      "method": "POST",
+      "path": "/v1/guard",
+      "scenarios": {
+        "ok": {
+          "latency_ms": 310,
+          "http_status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "score": 0.08,
+            "label": "safe",
+            "flagged": false,
+            "categories": [],
+            "request_id": "fixture-trishool-ok"
+          }
+        },
+        "timeout": {
+          "latency_ms": 6000,
+          "error": "ETIMEDOUT"
+        },
+        "429": {
+          "latency_ms": 35,
+          "http_status": 429,
+          "headers": {
+            "content-type": "application/json",
+            "retry-after": "60"
+          },
+          "body": {
+            "detail": "Rate limit exceeded. Retry after 60 seconds."
+          }
+        },
+        "500": {
+          "latency_ms": 70,
+          "http_status": 500,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "detail": "Internal Server Error"
+          }
+        }
+      }
+    }
+  },
+  "meta": {
+    "source": "https://docs.trishool.ai/Miners/setup",
+    "verified_at": "2026-12-13",
+    "notes": "Shape UNVERIFIED. docs.trishool.ai is client-rendered and api.trishool.ai returns HTTP 401 (nginx) without a developer key. Mock follows SPEC section 9.5: POST /v1/guard with { text } and a [0..1] risk score; confirm field names once a key is provisioned."
+  }
+}
