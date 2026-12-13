@@ -343,6 +343,35 @@ describe("Orchestrator (SPEC 3.1 / 3.3)", () => {
     expect(desearch?.status).toBe("circuit_open");
   });
 
+  it("does not decrement global_subnet_usage for an UNVERIFIED response", async () => {
+    const failing = new Orchestrator({
+      store,
+      adapters: adapters(
+        vi.fn(async () => {
+          throw new Error("ETIMEDOUT");
+        }) as unknown as typeof fetch
+      ),
+      breakers: new CircuitBreakerRegistry(),
+      now: () => new Date(clock * 1000),
+    });
+
+    const card = await failing.verify(textRequest(), authContext());
+
+    expect(card.verdict.status).toBe("UNVERIFIED");
+    // SPEC 9.3: an UNVERIFIED response must not decrement the personal quota
+    // nor `global_subnet_usage`.
+    expect(store.getGlobalSubnetUsage("SN22_DESEARCH")).toBe(0);
+    expect(store.getGlobalSubnetUsage("SN64_CHUTES")).toBe(0);
+  });
+
+  it("counts the metered subnet calls of a billable response", async () => {
+    const card = await orchestrator.verify(textRequest(), authContext());
+
+    expect(card.verdict.status).not.toBe("UNVERIFIED");
+    expect(store.getGlobalSubnetUsage("SN22_DESEARCH")).toBe(1);
+    expect(store.getGlobalSubnetUsage("SN64_CHUTES")).toBe(1);
+  });
+
   it("routes Jalur B to Targon only and never writes the cache", async () => {
     const card = await orchestrator.verify(
       textRequest({
@@ -512,6 +541,10 @@ describe("HTTP routes (SPEC 9.1 / 9.2)", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(QuotaResponseSchema.safeParse(body).success).toBe(true);
+    // Trishool has no global daily cap, so it reports "no cap" instead of a
+    // sentinel number.
+    expect(body.global_subnet_remaining.SN23_TRISHOOL).toBeNull();
+    expect(body.global_subnet_remaining.SN22_DESEARCH).toBeTypeOf("number");
   });
 
   it("returns 401 on the quota endpoint without an API key", async () => {
@@ -533,6 +566,27 @@ describe("HTTP routes (SPEC 9.1 / 9.2)", () => {
     expect(response.status).toBe(503);
     const body = await response.json();
     expect(body.sqlite).toBe("error");
+  });
+
+  it("returns 500 with INTERNAL_ERROR when an unexpected failure occurs", async () => {
+    store.close();
+    const response = await app.request("/v1/verify", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": "public-key",
+      },
+      body: JSON.stringify({
+        request_id: REQUEST_ID,
+        surface: "chrome_extension",
+        content_type: "text",
+        payload: { text: "hello world" },
+      }),
+    });
+
+    expect(response.status).toBe(500);
+    const body = await response.json();
+    expect(body.error.code).toBe("INTERNAL_ERROR");
   });
 
   it("returns 413 when the request body exceeds the transport limit", async () => {

@@ -418,19 +418,26 @@ export class Orchestrator {
         },
       };
 
-      // The global daily cap tracks real upstream calls, so a timed-out
-      // (but still billed) subnet is counted as well. The personal daily
-      // quota follows the billing rule of SPEC 9.3 exactly.
-      this.globalGuard.recordCalls(
-        signals
-          .filter(
-            (signal) => signal.status === "ok" || signal.status === "timeout"
-          )
-          .map((signal) => signal.subnet)
-          .filter((subnet): subnet is MeteredSubnetId =>
-            subnet !== "SN23_TRISHOOL"
-          )
-      );
+      // SPEC 9.3: a response that is `cached`, `UNVERIFIED` or
+      // `PRIVATE_TEE_UNAVAILABLE` must not decrement the personal quota
+      // *nor* `global_subnet_usage`. A billable response counts every
+      // metered subnet it really called, including a timed-out one.
+      const billable = shouldConsumeQuota({
+        cached: false,
+        verdict_status: status,
+      });
+      if (billable) {
+        this.globalGuard.recordCalls(
+          signals
+            .filter(
+              (signal) => signal.status === "ok" || signal.status === "timeout"
+            )
+            .map((signal) => signal.subnet)
+            .filter((subnet): subnet is MeteredSubnetId =>
+              subnet !== "SN23_TRISHOOL"
+            )
+        );
+      }
 
       return finalizeCard(card, language);
     } finally {
@@ -630,14 +637,16 @@ export class Orchestrator {
           { ...this.adapters.targon, deadlineSignal: controller.signal }
         );
         this.breakers.recordSuccess("SN4_TARGON");
-        this.globalGuard.recordCalls(["SN4_TARGON"]);
-        this.charge(
-          auth,
-          shouldConsumeQuota({
-            cached: false,
-            verdict_status: result.verdictCard.verdict.status,
-          })
-        );
+        const billable = shouldConsumeQuota({
+          cached: false,
+          verdict_status: result.verdictCard.verdict.status,
+        });
+        // SPEC 9.3: an UNVERIFIED private verdict must not decrement
+        // `global_subnet_usage` either.
+        if (billable) {
+          this.globalGuard.recordCalls(["SN4_TARGON"]);
+        }
+        this.charge(auth, billable);
         return result.verdictCard;
       } catch (error) {
         this.breakers.recordFailure("SN4_TARGON", "timeout");
