@@ -32,7 +32,6 @@ describe("canonicalize (SPEC 3.3)", () => {
   it("text: emoji and accented equivalents hash identically", () => {
     expect(canonicalText("CAFÉ")).toBe(canonicalText("café"));
     expect(canonicalText("Héllo 👋🏻")).toBe(canonicalText("  héllo   👋🏻 "));
-    expect(canonicalText("hash length is sha256"));
     expect(canonicalText("abc")).toMatch(/^[0-9a-f]{64}$/);
   });
 
@@ -97,6 +96,15 @@ describe("canonicalize (SPEC 3.3)", () => {
       resolveImageSource({ media_url: "https://example.com/image.png" })
     ).toEqual({ kind: "url", url: "https://example.com/image.png" });
     expect(resolveImageSource({})).toBeNull();
+  });
+
+  it("image: a whitespace-only base64 payload does not shadow media_url", () => {
+    expect(
+      resolveImageSource({
+        media_base64: "   ",
+        media_url: "https://example.com/image.png",
+      })
+    ).toEqual({ kind: "url", url: "https://example.com/image.png" });
   });
 
   it("dispatches every content type", () => {
@@ -316,6 +324,19 @@ describe("SqliteStore (SPEC 9.3)", () => {
     store.setAutoguardGroup("chat-off", false, "admin-7");
     expect(store.consumeAutoguardScan("chat-off").allowed).toBe(false);
     expect(store.consumeAutoguardScan("unknown-chat").allowed).toBe(false);
+  });
+
+  it("reports no usage for a disabled group after a date rollover", () => {
+    store.setAutoguardGroup("chat-off-2", true, "admin-7");
+    store.consumeAutoguardScan("chat-off-2");
+    store.setAutoguardGroup("chat-off-2", false, "admin-7");
+
+    clock += 86_400;
+    expect(store.consumeAutoguardScan("chat-off-2")).toEqual({
+      allowed: false,
+      scan_count: 0,
+      remaining: 0,
+    });
   });
 
   it("keeps same-day scan counts when toggled", () => {

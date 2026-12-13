@@ -40,7 +40,7 @@ export function canonicalUrl(rawUrl: string, text = ""): string {
     }
     kept.push([key, value]);
   }
-  // ponytail: sort by key then value so duplicate-key order cannot fork the hash.
+  // Sort by key then value so duplicate-key order cannot fork the hash.
   kept.sort(([keyA, valueA], [keyB, valueB]) => {
     if (keyA !== keyB) return keyA < keyB ? -1 : 1;
     if (valueA === valueB) return 0;
@@ -48,7 +48,7 @@ export function canonicalUrl(rawUrl: string, text = ""): string {
   });
 
   const search = new URLSearchParams(kept).toString();
-  // ponytail: userinfo is dropped; verification URLs never carry credentials.
+  // Userinfo is dropped: verification URLs never carry credentials.
   const canonical = `${url.protocol}//${url.host}${url.pathname}${search ? `?${search}` : ""}`;
 
   return sha256Hex(`${canonical}\n${normalizeText(text)}`);
@@ -79,8 +79,13 @@ export type ImageSource =
  * decides which source wins.
  */
 export function resolveImageSource(payload: ImageSourcePayload): ImageSource | null {
-  if (payload.media_base64) {
-    return { kind: "base64", bytes: Buffer.from(payload.media_base64, "base64") };
+  // A whitespace-only base64 payload decodes to an empty buffer, so it must
+  // not shadow a usable media_url.
+  if (payload.media_base64?.trim()) {
+    return {
+      kind: "base64",
+      bytes: Buffer.from(payload.media_base64, "base64"),
+    };
   }
   if (payload.media_url) {
     return { kind: "url", url: payload.media_url };

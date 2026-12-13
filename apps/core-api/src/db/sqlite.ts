@@ -148,10 +148,23 @@ export class SqliteStore {
     this.db.exec(SCHEMA_SQL);
 
     this.pruneTimer = setInterval(
-      () => this.pruneCache(),
+      () => this.safePrune(),
       options.pruneIntervalMs ?? DEFAULT_PRUNE_INTERVAL_MS
     );
     this.pruneTimer.unref();
+  }
+
+  /**
+   * Background pruning must never crash the process: a transient SQLITE_BUSY
+   * or a closed connection is swallowed and retried on the next tick.
+   */
+  private safePrune(): void {
+    if (!this.db.open) return;
+    try {
+      this.pruneCache();
+    } catch {
+      // Next tick retries; pruning is best-effort housekeeping.
+    }
   }
 
   close(): void {
@@ -438,9 +451,13 @@ export class SqliteStore {
         .get(chatId) as AutoguardRow | undefined;
 
       if (!row || row.enabled !== 1) {
+        // A group disabled before a UTC date rollover reports no usage for the
+        // current day, matching getAutoguardGroup.
+        const scanCount =
+          row && row.window_date === windowDate ? row.scan_count : 0;
         return {
           allowed: false,
-          scan_count: row?.scan_count ?? 0,
+          scan_count: scanCount,
           remaining: 0,
         };
       }
