@@ -1,0 +1,83 @@
+{
+  "subnet": "SN4_TARGON",
+  "mode": "private_tee",
+  "base_url": "https://api.targon.com",
+  "auth": {
+    "header": "Authorization",
+    "scheme": "Bearer"
+  },
+  "operations": {
+    "chat_completions": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "scenarios": {
+        "ok": {
+          "latency_ms": 1450,
+          "http_status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "id": "chatcmpl-fixture-targon-ok",
+            "object": "chat.completion",
+            "created": 1765600000,
+            "model": "deepseek-ai/DeepSeek-V3",
+            "choices": [
+              {
+                "index": 0,
+                "message": {
+                  "role": "assistant",
+                  "content": "{\"risk_score\":0.12,\"headline\":\"Konten terlihat aman\",\"reasons\":[\"Tidak ada pola phishing yang terdeteksi.\",\"Tidak ada indikasi manipulasi emosional.\",\"Tidak ada permintaan data sensitif.\"]}"
+                },
+                "finish_reason": "stop"
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 128,
+              "completion_tokens": 64,
+              "total_tokens": 192
+            }
+          }
+        },
+        "timeout": {
+          "latency_ms": 10000,
+          "error": "ETIMEDOUT"
+        },
+        "429": {
+          "latency_ms": 50,
+          "http_status": 429,
+          "headers": {
+            "content-type": "application/json",
+            "retry-after": "30"
+          },
+          "body": {
+            "error": {
+              "message": "Rate limit reached for requests",
+              "type": "rate_limit_error",
+              "code": "rate_limit_exceeded"
+            }
+          }
+        },
+        "500": {
+          "latency_ms": 110,
+          "http_status": 500,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "error": {
+              "message": "Internal server error",
+              "type": "server_error",
+              "code": "internal_error"
+            }
+          }
+        }
+      }
+    }
+  },
+  "meta": {
+    "source": "https://targon.com",
+    "verified_at": "2026-12-13",
+    "notes": "OpenAI-compatible chat completions per SPEC section 9.5. The base URL from .env.example answered HTTP 410 on GET /v1/models while writing this fixture; re-verify TARGON_BASE_URL before wiring the private-mode adapter."
+  }
+}
