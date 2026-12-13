@@ -704,11 +704,14 @@ export class Orchestrator {
     }
 
     const caption = request.payload.text ?? "";
+    // A caption is the primary text, but a companion URL is still scannable
+    // text for the scam guard, so it is used when no caption is present.
+    const companion = caption || request.payload.url || "";
     return {
       contentHash: canonicalImage(bytes, caption),
-      text: caption,
+      text: companion,
       imageBase64: bytes.toString("base64"),
-      hasCompanionTextOrUrl: Boolean(caption || request.payload.url),
+      hasCompanionTextOrUrl: Boolean(companion),
     };
   }
 
