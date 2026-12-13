@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "description": "Verify text claims, links, and images using 5 Bittensor subnets with optional Private Mode TEE.",
   "minimum_chrome_version": "116",
-  "permissions": ["sidePanel", "contextMenus", "storage"],
+  "permissions": ["sidePanel", "contextMenus", "storage", "activeTab"],
   "host_permissions": ["https://api.sigi.app/*", "http://localhost:8787/*"],
   "background": {
     "service_worker": "background.js",

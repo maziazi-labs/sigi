@@ -22,7 +22,10 @@ VITE_SIGI_CORE_API_URL=https://api.sigi.app pnpm --filter @sigi/chrome-extension
 
 `manifest.json` `host_permissions` must include the same origin. The checked-in
 manifest allows the production API and `http://localhost:8787` for local Core
-API development.
+API development. The built `dist/manifest.json` regenerates `host_permissions`
+from the same origin, so a build against another Core API keeps the
+extension's fetch permissions in sync — Chrome blocks a request whose origin
+is not covered by a host permission.
 
 ## Data handling
 
