@@ -163,7 +163,7 @@
       }
     },
     "extract": {
-      "method": "POST",
+      "method": "GET",
       "path": "/web/extract",
       "scenarios": {
         "ok": {
@@ -211,6 +211,6 @@
   "meta": {
     "source": "https://api.desearch.ai/openapi.json",
     "verified_at": "2026-12-13",
-    "notes": "Verified against the runtime OpenAPI spec. Auth is the raw key in the Authorization header (no Bearer prefix). SPEC section 9.5 lists POST /extract; the live spec exposes POST /web/extract."
+    "notes": "Verified against the runtime OpenAPI spec. Auth is the raw key in the Authorization header (no Bearer prefix). SPEC section 9.5 lists POST /extract; the live spec exposes GET /web/extract with `url` and `format` query parameters."
   }
 }

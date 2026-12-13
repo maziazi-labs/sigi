@@ -40,7 +40,7 @@
           }
         },
         "timeout": {
-          "latency_ms": 10000,
+          "latency_ms": 12000,
           "error": "ETIMEDOUT"
         },
         "429": {
