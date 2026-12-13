@@ -1,4 +1,4 @@
-FROM node:22-slim AS builder
+FROM node:26-slim AS builder
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@10.19.0 --activate
 
@@ -17,7 +17,7 @@ RUN pnpm --filter @sigi/shared-types build \
  && pnpm --filter @sigi/core-api build \
  && pnpm --filter @sigi/telegram-bot build
 
-FROM node:22-slim AS runner
+FROM node:26-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder --chown=node:node /app ./
