@@ -96,6 +96,16 @@ describe("validateVerifyInput", () => {
       validateVerifyInput({ type: "image", mediaUrl: "https://cdn.test/a.jpg" })
     ).toBeNull();
   });
+
+  it("explains why a canvas or data-URI image cannot be verified", () => {
+    const message = validateVerifyInput({
+      type: "image",
+      mediaUrl: "data:image/png;base64,AAAA",
+    });
+
+    expect(message).toMatch(/unsupported image source/i);
+    expect(message).toMatch(/http\(s\)/);
+  });
 });
 
 describe("Mode Privat TEE", () => {

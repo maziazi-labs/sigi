@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { build } from "vite";
 import type { VerdictCard } from "@sigi/shared-types";
 
 const EXTENSION_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -225,6 +226,20 @@ test.describe("Sigi Chrome Extension (MV3)", () => {
     });
   });
 
+  test("submits a link as content_type url and renders the verdict card", async () => {
+    await panel.getByRole("button", { name: "Link" }).click();
+    await panel.locator('input[type="url"]').fill("https://news.example.com/article");
+    await panel.getByRole("button", { name: "Verify with Sigi" }).click();
+
+    await expect(panel.locator(".verdict")).toBeVisible();
+    expect(mock.requests).toHaveLength(1);
+    expect(mock.requests[0]).toMatchObject({
+      surface: "chrome_extension",
+      content_type: "url",
+      payload: { url: "https://news.example.com/article" },
+    });
+  });
+
   test("Mode Privat TEE restricts input to text and leaves no storage trace", async () => {
     const teeToggle = panel.locator(".tee input[type=checkbox]");
     await teeToggle.check();
@@ -323,13 +338,132 @@ test.describe("Sigi Chrome Extension (MV3)", () => {
     await expect(panel.locator(".score__value")).toHaveText("—");
   });
 
+  test("answers the private-mode query for its own tab only", async () => {
+    // The service worker asks the panel before it stages a context-menu
+    // payload. The panel may only answer for the tab it serves.
+    await panel.bringToFront();
+
+    const scope = await panel.evaluate(async () => {
+      const current = await chrome.windows.getCurrent();
+      const tabs = await chrome.tabs.query({
+        active: true,
+        windowId: current?.id,
+      });
+      return { windowId: current?.id ?? -1, tabId: tabs[0]?.id ?? -1 };
+    });
+
+    const worker = context.serviceWorkers()[0];
+
+    // The question has to come from the service worker, and the answer is
+    // collected there: an extension page never receives the messages it sends
+    // itself.
+    const ask = async (targetTabId: number) =>
+      worker.evaluate(
+        async ({ windowId, tabId }) => {
+          const seen: unknown[] = [];
+          const listener = (message: unknown) => seen.push(message);
+          chrome.runtime.onMessage.addListener(listener);
+
+          await chrome.runtime.sendMessage({
+            type: "sigi:private-mode-query",
+            requestId: `e2e-${tabId}`,
+            tabId,
+            windowId,
+          });
+
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+          chrome.runtime.onMessage.removeListener(listener);
+
+          return (
+            seen.find(
+              (message) =>
+                (message as { type?: unknown }).type ===
+                "sigi:private-mode-answer"
+            ) ?? null
+          );
+        },
+        { windowId: scope.windowId, tabId: targetTabId }
+      );
+
+    expect(await ask(scope.tabId)).toMatchObject({ privateModeActive: false });
+
+    // A query about another tab stays unanswered: the panel must not let its
+    // toggle speak for a tab it does not serve.
+    expect(await ask(scope.tabId + 1000)).toBeNull();
+  });
+
+  test("answers the private-mode query with the toggle of the current tick", async () => {
+    // The panel must answer with the toggle as it is *now*: the worker may
+    // ask about private mode in the very tick the user changed it. The
+    // synchronous recording itself is covered by `privateModeState.test.ts`;
+    // this checks that the panel really reports the new value.
+    const sameTick = await panel.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>(
+        ".tee input[type=checkbox]"
+      );
+      if (!input) throw new Error("Mode Privat TEE toggle not found");
+      input.click();
+      return window.__sigiPrivateModeActive?.();
+    });
+    expect(sameTick).toBe(true);
+
+    await panel.bringToFront();
+
+    const scope = await panel.evaluate(async () => {
+      const current = await chrome.windows.getCurrent();
+      const tabs = await chrome.tabs.query({
+        active: true,
+        windowId: current?.id,
+      });
+      return { windowId: current?.id ?? -1, tabId: tabs[0]?.id ?? -1 };
+    });
+
+    const worker = context.serviceWorkers()[0];
+
+    const answer = await worker.evaluate(
+      async ({ windowId, tabId }) => {
+        const seen: unknown[] = [];
+        const listener = (message: unknown) => seen.push(message);
+        chrome.runtime.onMessage.addListener(listener);
+
+        await chrome.runtime.sendMessage({
+          type: "sigi:private-mode-query",
+          requestId: "e2e-private",
+          tabId,
+          windowId,
+        });
+
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        chrome.runtime.onMessage.removeListener(listener);
+
+        return (
+          seen.find(
+            (message) =>
+              (message as { type?: unknown }).type ===
+              "sigi:private-mode-answer"
+          ) ?? null
+        );
+      },
+      scope
+    );
+
+    expect(answer).toMatchObject({ privateModeActive: true });
+  });
+
   test("ships a ZIP artifact with a valid MV3 manifest", () => {
     const manifest = JSON.parse(
       readFileSync(join(DIST_DIR, "manifest.json"), "utf8")
-    ) as { manifest_version: number; background: { service_worker: string } };
+    ) as {
+      manifest_version: number;
+      background: { service_worker: string };
+      permissions: string[];
+    };
 
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.background.service_worker).toBe("background.js");
+    // The stale-payload purge only runs if the alarm permission survived the
+    // build, so a manifest regression must fail the suite.
+    expect(manifest.permissions).toContain("alarms");
     expect(readdirSync(DIST_DIR)).toContain("sidepanel.html");
     expect(readdirSync(DIST_DIR)).toContain("background.js");
 

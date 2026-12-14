@@ -4,11 +4,16 @@ import { SigiApiError, verify, type ClientErrorCode } from "../lib/api.js";
 import {
   BYOK_STORAGE_KEY,
   PENDING_STORAGE_KEY,
-  PRIVATE_MODE_QUERY_MESSAGE,
 } from "../lib/constants.js";
+import { isPendingDeclined } from "../lib/privateModeProtocol.js";
 import { validateVerifyInput, MAX_TEXT_LENGTH } from "../lib/request.js";
 import type { PendingVerification, VerifyInput } from "../lib/types.js";
 import { formatRetryAfter, isStalePending } from "../lib/verdict.js";
+import { servesWindow } from "./panelScope.js";
+import {
+  applyTeeToggle,
+  isPrivateModeActive,
+} from "./privateModeState.js";
 import { VerdictCard } from "./VerdictCard.js";
 
 type Phase = "idle" | "loading" | "error" | "done";
@@ -70,30 +75,15 @@ export function App() {
   const requestSequence = useRef(0);
   const lastInput = useRef<VerifyInput | null>(null);
   const lastConsumedPending = useRef(0);
-  const privateModeRef = useRef(false);
 
-  // Keep the ref in sync so the async verification path reads the toggle value
-  // that was active when the request started, without re-creating callbacks.
+  // The service worker tells the panel that it refused to stage a
+  // context-menu payload, so the panel can explain why nothing arrived.
   useEffect(() => {
-    privateModeRef.current = privateModeTee;
-  }, [privateModeTee]);
-
-  // The service worker asks this panel whether Mode Privat TEE is on before it
-  // stages a context-menu payload. The toggle lives in React state only, so the
-  // panel answers from its own state and nothing is mirrored into storage.
-  useEffect(() => {
-    const listener = (
-      message: unknown,
-      _sender: chrome.runtime.MessageSender,
-      sendResponse: (response: unknown) => void
-    ): boolean => {
-      if (
-        typeof message === "object" &&
-        message !== null &&
-        (message as { type?: unknown }).type === PRIVATE_MODE_QUERY_MESSAGE
-      ) {
-        sendResponse({ privateModeActive: privateModeRef.current });
-        return true;
+    const listener = (message: unknown): boolean => {
+      if (isPendingDeclined(message) && servesWindow(message.windowId)) {
+        setPrivateModeNotice(
+          "Private Mode ignores context-menu payloads because they are staged in browser storage. Paste the text to verify it privately."
+        );
       }
       return false;
     };
@@ -104,7 +94,7 @@ export function App() {
 
   const runVerification = useCallback(async (input: VerifyInput) => {
     const sequence = ++requestSequence.current;
-    const privateModeTee = privateModeRef.current;
+    const privateModeTee = isPrivateModeActive();
     lastInput.current = input;
     setPhase("loading");
     setError(null);
@@ -139,7 +129,7 @@ export function App() {
       // chrome.storage.session by the service worker, so it can never be part
       // of a Private Mode TEE request (which must leave zero storage trace).
       // The panel discards it and asks the user to paste the text instead.
-      if (privateModeRef.current) {
+      if (isPrivateModeActive()) {
         setPrivateModeNotice(
           "Private Mode ignores context-menu payloads because they are staged in browser storage. Paste the text to verify it privately."
         );
@@ -261,17 +251,24 @@ export function App() {
             checked={privateModeTee}
             onChange={(event) => {
               const next = event.target.checked;
-              setPrivateModeTee(next);
+              // The mirror is recorded before React re-renders: the service
+              // worker may ask about the toggle in this very tick, and the
+              // answer has to be the new value.
+              applyTeeToggle(next, {
+                setPrivateModeTee,
+                clearPending: () => {
+                  // Drop any payload staged before private mode was enabled so
+                  // no content from that selection lingers in browser storage.
+                  void chrome.storage.session
+                    .remove(PENDING_STORAGE_KEY)
+                    .catch((error: unknown) =>
+                      console.error("[sigi] failed to clear staged payload", error)
+                    );
+                },
+              });
               setPrivateModeNotice(null);
               if (next) {
                 setMode("text");
-                // Drop any payload staged before private mode was enabled so no
-                // content from that selection lingers in browser storage.
-                void chrome.storage.session
-                  .remove(PENDING_STORAGE_KEY)
-                  .catch((error: unknown) =>
-                    console.error("[sigi] failed to clear staged payload", error)
-                  );
               }
             }}
           />
@@ -425,8 +422,10 @@ export function App() {
                 type="button"
                 className="secondary"
                 onClick={() => {
-                  setPrivateModeTee(false);
-                  privateModeRef.current = false;
+                  applyTeeToggle(false, {
+                    setPrivateModeTee,
+                    clearPending: () => undefined,
+                  });
                   void runVerification(lastInput.current as VerifyInput);
                 }}
               >
