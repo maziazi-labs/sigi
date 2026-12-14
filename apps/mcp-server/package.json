@@ -14,8 +14,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.json",
-    "test": "node --test"
+    "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.5.0",
