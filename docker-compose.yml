@@ -10,7 +10,10 @@ services:
     environment:
       SQLITE_PATH: /data/sigi.db
     ports:
-      - "8787:8787"
+      # The port is bound to the loopback interface, so the reverse proxy of
+      # the VPS (or the tunnel) is the only public entry point and the Core
+      # API is never reachable over plain HTTP from the internet (issue #26).
+      - "127.0.0.1:8787:8787"
     volumes:
       - sigi_data:/data
     healthcheck:
@@ -29,7 +32,17 @@ services:
     image: ghcr.io/maziazi-labs/sigi:${SIGI_IMAGE_TAG:-latest}
     build: .
     container_name: sigi-telegram-bot
-    command: ["node", "apps/telegram-bot/dist/bot.js"]
+    # The bot exposes no HTTP endpoint, so a missing token would exit the
+    # process silently and the deployment would only show up as a restart
+    # loop. The pre-flight check fails loudly instead, so a misconfigured
+    # deployment is visible in the logs of the container.
+    command:
+      - sh
+      - -c
+      - >-
+        test -n "$$TELEGRAM_BOT_TOKEN" || { echo "TELEGRAM_BOT_TOKEN is missing" >&2; exit 1; };
+        test -n "$$INTERNAL_BOT_API_KEY" || { echo "INTERNAL_BOT_API_KEY is missing" >&2; exit 1; };
+        exec node apps/telegram-bot/dist/bot.js
     env_file: .env
     environment:
       CORE_API_URL: http://core-api:8787

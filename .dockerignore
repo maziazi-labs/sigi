@@ -1,0 +1,15 @@
+# The host `node_modules` must not travel into the build context: the pnpm
+# symlinks of the host are broken inside the image, which is what made the
+# production build fail with "Cannot find module 'hono'".
+.git
+node_modules
+**/node_modules
+# The image compiles the packages itself, so the local build output is stale
+# and only wastes context.
+**/dist
+# The local `.env` holds the secrets of the deployment; the image reads them
+# from the environment of the container, never from the build context.
+.env
+.env.local
+.env.*.local
+*.log
