@@ -83,8 +83,12 @@ jobs:
               - 'pnpm-workspace.yaml'
               - 'tsconfig.base.json'
               - 'vitest.config.ts'
+              # A change to the workflow itself must re-run the jobs it
+              # configures, otherwise the new steps are never exercised.
+              - '.github/workflows/pipeline.yml'
             web:
               - 'apps/web/**'
+              - '.github/workflows/pipeline.yml'
 
   workspace:
     name: workspace
