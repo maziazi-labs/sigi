@@ -87,6 +87,9 @@ jobs:
               # A change to the workflow itself must re-run the jobs it
               # configures, otherwise the new steps are never exercised.
               - '.github/workflows/pipeline.yml'
+              # The release workflow packages the extension, so a change to it
+              # must re-run the build and the MV3 e2e suite that package it.
+              - '.github/workflows/release-products.yml'
             web:
               - 'apps/web/**'
               - '.github/workflows/pipeline.yml'
