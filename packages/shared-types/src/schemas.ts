@@ -183,6 +183,32 @@ export const QuotaResponseSchema = z.object({
   ),
 });
 
+/**
+ * Auto-Guard group state (SPEC 3.2.5 / issue #17). `enabled` is the opt-in
+ * flag a group admin toggles with `/autoguard on|off`; `scan_count` is the
+ * number of escalated scans already spent today in that group.
+ */
+export const AutoguardGroupStateSchema = z.object({
+  chat_id: z.string().min(1),
+  enabled: z.boolean(),
+  enabled_by_user_id: z.string(),
+  window_date: z.string().min(1),
+  scan_count: z.number().int().nonnegative(),
+});
+
+/** Body of the opt-in toggle; only a group admin may send it. */
+export const AutoguardGroupUpdateSchema = z.object({
+  enabled: z.boolean(),
+  enabled_by_user_id: z.string().regex(/^\d{1,20}$/),
+});
+
+/** Result of consuming one slot from the 15 escalated scans/group/day cap. */
+export const AutoguardScanQuotaSchema = z.object({
+  allowed: z.boolean(),
+  scan_count: z.number().int().nonnegative(),
+  remaining: z.number().int().nonnegative(),
+});
+
 export const HealthResponseSchema = z.object({
   status: z.enum(["ok", "degraded", "down"]),
   sqlite: z.enum(["ok", "error"]),
@@ -228,3 +254,6 @@ export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 export type ErrorResponse = z.infer<typeof ErrorResponseSchema>;
 export type QuotaResponse = z.infer<typeof QuotaResponseSchema>;
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+export type AutoguardGroupState = z.infer<typeof AutoguardGroupStateSchema>;
+export type AutoguardGroupUpdate = z.infer<typeof AutoguardGroupUpdateSchema>;
+export type AutoguardScanQuota = z.infer<typeof AutoguardScanQuotaSchema>;
