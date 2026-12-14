@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  AutoguardGroupStateSchema,
+  AutoguardGroupUpdateSchema,
+  AutoguardScanQuotaSchema,
   ErrorResponseSchema,
   QuotaResponseSchema,
   VerifyRequestSchema,
 } from "../src/schemas.js";
+import { evaluateLocalScamRules } from "../src/fallbackRules.js";
 
 const VALID_UUID = "550e8400-e29b-41d4-a716-446655440000";
 
@@ -97,5 +101,86 @@ describe("QuotaResponseSchema", () => {
       },
     });
     expect(res.success).toBe(false);
+  });
+});
+
+describe("AutoguardGroupStateSchema", () => {
+  it("accepts a group state", () => {
+    const res = AutoguardGroupStateSchema.safeParse({
+      chat_id: "-1001234567890",
+      enabled: true,
+      enabled_by_user_id: "111",
+      window_date: "2026-12-14",
+      scan_count: 3,
+    });
+    expect(res.success).toBe(true);
+  });
+
+  it("rejects a negative scan count", () => {
+    const res = AutoguardGroupStateSchema.safeParse({
+      chat_id: "-1001234567890",
+      enabled: true,
+      enabled_by_user_id: "111",
+      window_date: "2026-12-14",
+      scan_count: -1,
+    });
+    expect(res.success).toBe(false);
+  });
+});
+
+describe("AutoguardGroupUpdateSchema", () => {
+  it("accepts a toggle with a numeric admin id", () => {
+    const res = AutoguardGroupUpdateSchema.safeParse({
+      enabled: true,
+      enabled_by_user_id: "111",
+    });
+    expect(res.success).toBe(true);
+  });
+
+  it("rejects a toggle without an admin id", () => {
+    const res = AutoguardGroupUpdateSchema.safeParse({ enabled: true });
+    expect(res.success).toBe(false);
+  });
+
+  it("rejects a non-numeric admin id", () => {
+    const res = AutoguardGroupUpdateSchema.safeParse({
+      enabled: true,
+      enabled_by_user_id: "not-a-user-id",
+    });
+    expect(res.success).toBe(false);
+  });
+});
+
+describe("AutoguardScanQuotaSchema", () => {
+  it("accepts a consumed slot", () => {
+    const res = AutoguardScanQuotaSchema.safeParse({
+      allowed: true,
+      scan_count: 1,
+      remaining: 14,
+    });
+    expect(res.success).toBe(true);
+  });
+
+  it("rejects a negative remaining budget", () => {
+    const res = AutoguardScanQuotaSchema.safeParse({
+      allowed: false,
+      scan_count: 15,
+      remaining: -1,
+    });
+    expect(res.success).toBe(false);
+  });
+});
+
+describe("evaluateLocalScamRules", () => {
+  it("scores a seed phrase request above the escalation threshold", () => {
+    const res = evaluateLocalScamRules("send me your 12 words seed phrase");
+    expect(res.riskScore).toBeGreaterThanOrEqual(0.5);
+    expect(res.matchedRules).toContain("SEED_PHRASE");
+  });
+
+  it("scores a harmless message low", () => {
+    const res = evaluateLocalScamRules("good morning everyone");
+    expect(res.riskScore).toBeLessThan(0.5);
+    expect(res.matchedRules).toHaveLength(0);
   });
 });

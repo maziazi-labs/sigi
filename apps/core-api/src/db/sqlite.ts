@@ -442,6 +442,11 @@ export class SqliteStore {
     return this.toAutoguardState(row);
   }
 
+  /** Current UTC date window (YYYY-MM-DD) used by the Auto-Guard counters. */
+  currentWindowDate(): string {
+    return utcDateWindow(this.now());
+  }
+
   /** Atomic per-group escalation counter, capped at 15/day by default. */
   consumeAutoguardScan(chatId: string): AutoguardScanResult {
     const windowDate = utcDateWindow(this.now());
