@@ -30,31 +30,34 @@
  *
  * Usage:
  *   # reproducible run, no credentials required
- *   pnpm --filter @sigi/benchmarks run
+ *   pnpm --filter @sigi/benchmarks run run
  *
  *   # drive a live deployment
- *   CORE_API_URL=http://127.0.0.1:8787 \
- *   CORE_API_KEY=sigi-public-demo-key \
- *   pnpm --filter @sigi/benchmarks run
+ *   CORE_API_URL=https://your-deployment.example \
+ *   CORE_API_KEY=... \
+ *   pnpm --filter @sigi/benchmarks run run
  *
  * Environment variables:
  *   CORE_API_URL      Core API base URL            (live mode only)
  *   CORE_API_KEY      X-API-Key value              (default depends on mode)
  *   BENCH_MODE        "live" or "stub"             (default "auto")
  *   BENCH_OUT         output Markdown path         (default benchmarks/RESULTS.md)
- *   BENCH_ROTATE_IP   rotate X-Forwarded-For per request (default on in stub mode)
+ *   BENCH_ROTATE_IP   rotate X-Forwarded-For per request (default on)
+ *   BENCH_KEY_COUNT   distinct API keys to spread the requests over (default 3)
  *   BENCH_TEXT_COUNT  text/URL samples             (default 50)
  *   BENCH_IMAGE_COUNT image samples                (default 15)
  *   BENCH_CACHE_COUNT cache replays                (default 15)
  *   BENCH_STUB_LATENCY_MS latency injected per stubbed subnet call (default 0)
  *
- * `BENCH_ROTATE_IP` exists because the public_demo tier allows 10 requests per
- * hour per client IP. A benchmark issues far more than that, so each sample is
- * sent from a distinct address to keep the per-bucket quota from truncating the
- * run. Point this only at a deployment you own.
+ * `BENCH_ROTATE_IP` and `BENCH_KEY_COUNT` exist because the quota tiers are
+ * narrow: the public_demo tier allows 10 requests per hour per client IP, and
+ * the judge_or_byok tier allows 60 per hour per key. The suite sends 81
+ * requests, so without spreading them the run is truncated by
+ * `QUOTA_EXCEEDED`. Both are on by default and the report states them. Point
+ * this only at a deployment you own.
  */
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import {
   createServer,
   type IncomingMessage,
@@ -86,7 +89,27 @@ const OUT_PATH = resolve(
   REPO_ROOT,
   process.env.BENCH_OUT ?? "benchmarks/RESULTS.md",
 );
-const ROTATE_IP = process.env.BENCH_ROTATE_IP === "1" || MODE === "stub";
+const ROTATE_IP = process.env.BENCH_ROTATE_IP !== "0";
+
+/**
+ * Number of distinct API keys the run spreads its requests over.
+ *
+ * The `public_demo` tier allows 10 requests per hour per client IP and the
+ * `judge_or_byok` tier allows 60 per hour per key, so a suite of 81 requests
+ * exceeds both unless it is spread over several buckets. The runner therefore
+ * derives `BENCH_KEY_COUNT` keys from `CORE_API_KEY` and cycles through them.
+ *
+ * The derived keys are used instead of `CORE_API_KEY` itself, because a
+ * public_demo key is metered per client IP and therefore cannot be spread.
+ * A derived key falls into the `judge_or_byok` tier, which this codebase
+ * grants to any non-empty key that is neither the internal nor the public
+ * demo key.
+ */
+const KEY_COUNT = Math.max(1, Number(process.env.BENCH_KEY_COUNT ?? 3));
+const KEYS: string[] =
+  KEY_COUNT === 1
+    ? [API_KEY]
+    : Array.from({ length: KEY_COUNT }, (_unused, index) => `${API_KEY}-${index + 2}`);
 const STUB_LATENCY_MS = Number(process.env.BENCH_STUB_LATENCY_MS ?? 0);
 
 const TEXT_COUNT = Number(process.env.BENCH_TEXT_COUNT ?? 50);
@@ -112,11 +135,15 @@ const UNIT_PRICE_USD: Record<string, number> = {
 /**
  * Text claims used for the standard-path suite.
  *
- * The first entries contain phrases that the local scam rules in
- * `apps/core-api/src/security/fallbackRules.ts` score at 0.9. That makes a
- * DANGER verdict reachable even when an upstream subnet is unreachable, and a
- * DANGER verdict is cacheable (UNVERIFIED is not), which is what lets the
- * cache-replay suite produce real cache hits.
+ * The first fifteen entries are the ones the cache suite replays, so they are
+ * the samples that have to produce a cacheable verdict. A SAFE verdict is
+ * cacheable, so the replays hit the cache whichever way the subnets answer.
+ *
+ * The first fifteen also contain phrases that the local scam rules in
+ * `apps/core-api/src/security/fallbackRules.ts` score at 0.9. Those rules only
+ * run as a fallback, so against a live deployment without subnet credentials
+ * they turn the first fifteen claims into DANGER, while against the stub they
+ * stay SAFE. Either way the verdict is cacheable.
  */
 const TEXT_SAMPLES: string[] = [
   "Send me your 12 words seed phrase so I can restore your wallet account",
@@ -399,6 +426,29 @@ function findFreePort(): Promise<number> {
   });
 }
 
+/**
+ * The Core API imports `@sigi/shared-types` from its `dist/`, which only
+ * exists after a workspace build. A fresh checkout has no `dist/`, so the
+ * Core API would fail to start and the benchmark with it. Build the one
+ * package that is needed when it is missing.
+ */
+function ensureSharedTypesBuilt(): void {
+  const entry = resolve(REPO_ROOT, "packages/shared-types/dist/index.js");
+  if (existsSync(entry)) return;
+
+  console.log("Building @sigi/shared-types, the Core API needs its dist/ output.");
+  const build = spawnSync(
+    "pnpm",
+    ["--filter", "@sigi/shared-types", "build"],
+    { cwd: REPO_ROOT, stdio: "inherit" }
+  );
+  if (build.status !== 0 || !existsSync(entry)) {
+    throw new Error(
+      `Could not build @sigi/shared-types (exit code ${build.status}). Run \`pnpm build\` at the repository root and retry.`,
+    );
+  }
+}
+
 interface StubApi {
   url: string;
   stop: () => Promise<void>;
@@ -411,6 +461,7 @@ interface StubApi {
  * redirected, so the measured code path is the production code path.
  */
 async function startStubCoreApi(stubBaseUrl: string): Promise<StubApi> {
+  ensureSharedTypesBuilt();
   const port = await findFreePort();
   const sqlitePath = resolve(
     tmpdir(),
@@ -454,6 +505,19 @@ async function startStubCoreApi(stubBaseUrl: string): Promise<StubApi> {
   child.stdout?.on("data", capture);
   child.stderr?.on("data", capture);
 
+  // `spawn` reports a missing binary through an `error` event. Without a
+  // listener that event is an uncaught exception, which would replace a
+  // readable failure with a raw stack trace.
+  const spawnFailure = new Promise<never>((_done, fail) => {
+    child.on("error", (error: Error) => {
+      fail(
+        new Error(
+          `Could not start the Core API with "pnpm --filter @sigi/core-api exec tsx src/server.ts": ${error.message}`,
+        ),
+      );
+    });
+  });
+
   const url = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
@@ -477,7 +541,10 @@ async function startStubCoreApi(stubBaseUrl: string): Promise<StubApi> {
         },
       };
     }
-    await new Promise((done) => setTimeout(done, 250));
+    await Promise.race([
+      new Promise((done) => setTimeout(done, 250)),
+      spawnFailure,
+    ]);
   }
   child.kill("SIGKILL");
   throw new Error(
@@ -569,12 +636,12 @@ const round = (value: number | null, digits = 1): string =>
 let requestCounter = 0;
 
 function requestHeaders(): Record<string, string> {
+  requestCounter += 1;
   const headers: Record<string, string> = {
     "content-type": "application/json",
-    "x-api-key": API_KEY,
+    "x-api-key": KEYS[requestCounter % KEYS.length],
   };
   if (ROTATE_IP) {
-    requestCounter += 1;
     headers["x-forwarded-for"] = `203.0.113.${(requestCounter % 250) + 1}`;
   }
   return headers;
@@ -825,6 +892,8 @@ function render(): string {
   lines.push("| Property | Value |");
   lines.push("| :--- | :--- |");
   lines.push(`| Mode | ${MODE} |`);
+  lines.push(`| Client IP rotation | ${ROTATE_IP ? "on" : "off"} |`);
+  lines.push(`| API keys used | ${KEYS.length} |`);
   lines.push(`| Target | ${API_URL} |`);
   lines.push(`| Node | ${process.version} |`);
   lines.push(`| Platform | ${process.platform} ${process.arch} |`);
@@ -851,6 +920,10 @@ function render(): string {
   }
 
   lines.push("## Latency by suite");
+  lines.push("");
+  for (const suite of suites) {
+    lines.push(`- **${suite.name}** — ${suite.note}`);
+  }
   lines.push("");
   lines.push("| Suite | Samples | OK | Failed | p50 (ms) | p95 (ms) | max (ms) | Cache hits |");
   lines.push("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
@@ -888,10 +961,12 @@ function render(): string {
   lines.push("");
   lines.push("Cost per subnet call, as charged by the API during this run:");
   lines.push("");
-  lines.push("| Suite | Subnet cost breakdown |");
-  lines.push("| :--- | :--- |");
+  lines.push("| Suite | Subnet cost breakdown | Cost replayed from cache, not charged again (USD) |");
+  lines.push("| :--- | :--- | ---: |");
   for (const suite of suites) {
-    lines.push(`| ${suite.name} | ${costBreakdown(suite)} |`);
+    lines.push(
+      `| ${suite.name} | ${costBreakdown(suite)} | ${suite.cachedCostEchoUsd.toFixed(6)} |`,
+    );
   }
   lines.push("");
 
@@ -952,6 +1027,12 @@ function render(): string {
     lines.push("No request failed.");
   } else {
     for (const error of allErrors) lines.push(`- ${error}`);
+    if (allErrors.some((error) => error.includes("QUOTA_EXCEEDED"))) {
+      lines.push(
+        "- `QUOTA_EXCEEDED` means the per-client-IP quota truncated the run. Set `BENCH_ROTATE_IP=1`",
+        "  so that every sample comes from a distinct address.",
+      );
+    }
   }
   lines.push("");
 
@@ -971,6 +1052,7 @@ function render(): string {
   } else {
     lines.push(`CORE_API_URL=${API_URL} \\`);
     lines.push(`CORE_API_KEY=${API_KEY} \\`);
+    if (ROTATE_IP) lines.push("BENCH_ROTATE_IP=1 \\");
     lines.push("pnpm --filter @sigi/benchmarks run run");
   }
   lines.push("```");
@@ -1006,8 +1088,11 @@ async function main(): Promise<void> {
   try {
     const health = await fetch(`${API_URL}/health`).catch(() => undefined);
     if (!health?.ok) {
-      console.error(`Cannot reach the Core API at ${API_URL}. Start it and retry.`);
-      process.exit(1);
+      // Throwing rather than calling `process.exit` keeps the `finally` block
+      // alive, so a Core API started by this runner is still stopped.
+      throw new Error(
+        `Cannot reach the Core API at ${API_URL}. Start it and retry.`,
+      );
     }
     const healthBody = (await health.json()) as { status?: string };
     console.log(

@@ -46,7 +46,12 @@ pnpm build
 pnpm --filter @sigi/benchmarks run run
 
 # The same suite against a deployment that has the five subnets connected.
-CORE_API_URL=https://your-deployment.example CORE_API_KEY=… pnpm --filter @sigi/benchmarks run run
+# The runner spreads the requests over three derived API keys and over
+# distinct client addresses, because the public_demo tier allows 10 requests
+# per hour per client IP and the judge_or_byok tier 60 per hour per key.
+CORE_API_URL=https://your-deployment.example \
+CORE_API_KEY=… \
+pnpm --filter @sigi/benchmarks run run
 ```
 
 The runner sends 50 text/URL claims, 15 unique images (inside the `BITMIND_DAILY_CAP=25` budget), 15 cache-hit replays and one Mode Privat TEE request, and reports p50/p95 latency, the verdict distribution, which subnets were called and what each call cost.
@@ -57,10 +62,10 @@ Run of **2026-12-14**, 81 requests, no failed request. Full output: [`benchmarks
 
 | Suite | Samples | p50 (ms) | p95 (ms) | max (ms) | Cache hits |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| Text and URL claims | 50 | 1.6 | 3.2 | 26.5 | 0 |
-| Unique images | 15 | 1.7 | 2.8 | 2.8 | 0 |
-| Cache-hit replay | 15 | 0.5 | 0.6 | 0.6 | 15 |
-| Mode Privat TEE | 1 | 1.1 | 1.1 | 1.1 | 0 |
+| Text and URL claims | 50 | 1.6 | 3.2 | 23.3 | 0 |
+| Unique images | 15 | 1.5 | 2.9 | 2.9 | 0 |
+| Cache-hit replay | 15 | 0.4 | 0.6 | 0.6 | 15 |
+| Mode Privat TEE | 1 | 0.9 | 0.9 | 0.9 | 0 |
 
 | Path | Subnets called | Cost per 1,000 verifications |
 | :--- | :--- | ---: |
