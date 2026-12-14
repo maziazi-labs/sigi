@@ -225,6 +225,20 @@ test.describe("Sigi Chrome Extension (MV3)", () => {
     });
   });
 
+  test("submits a link as content_type url and renders the verdict card", async () => {
+    await panel.getByRole("button", { name: "Link" }).click();
+    await panel.locator('input[type="url"]').fill("https://news.example.com/article");
+    await panel.getByRole("button", { name: "Verify with Sigi" }).click();
+
+    await expect(panel.locator(".verdict")).toBeVisible();
+    expect(mock.requests).toHaveLength(1);
+    expect(mock.requests[0]).toMatchObject({
+      surface: "chrome_extension",
+      content_type: "url",
+      payload: { url: "https://news.example.com/article" },
+    });
+  });
+
   test("Mode Privat TEE restricts input to text and leaves no storage trace", async () => {
     const teeToggle = panel.locator(".tee input[type=checkbox]");
     await teeToggle.check();

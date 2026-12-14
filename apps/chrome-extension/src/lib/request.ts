@@ -68,7 +68,8 @@ export function validateVerifyInput(
       if (!mediaUrl) return "Enter an image URL to verify.";
       if (mediaUrl.length > MAX_URL_LENGTH)
         return `Image URL must be at most ${MAX_URL_LENGTH} characters.`;
-      if (!isHttpUrl(mediaUrl)) return "Only http(s) image URLs can be verified.";
+      if (!isHttpUrl(mediaUrl))
+        return "Unsupported image source: only http(s) image URLs can be verified. A canvas, data-URI or blob image cannot be sent — copy the image URL instead.";
       if ((input.caption?.length ?? 0) > MAX_TEXT_LENGTH)
         return `Caption must be at most ${MAX_TEXT_LENGTH} characters.`;
       return null;
