@@ -378,11 +378,17 @@ describe("HTTP headers, CORS, body limits, kill-switch, log redaction", () => {
       throw new Error("runtime must not be touched for this assertion");
     });
 
-    const response = await app.request("/health");
+    // The error route of the runtime (`/health` answers 503) and the unknown
+    // route (404) are asserted together: the headers are set after the
+    // handler, so they have to survive both a handled error and the default
+    // Hono answer.
+    for (const path of ["/health", "/not-a-route"]) {
+      const response = await app.request(path);
 
-    expect(response.status).toBe(503);
-    for (const [name, value] of Object.entries(DEFAULT_SECURITY_HEADERS)) {
-      expect(response.headers.get(name)).toBe(value);
+      expect(response.status).toBe(path === "/health" ? 503 : 404);
+      for (const [name, value] of Object.entries(DEFAULT_SECURITY_HEADERS)) {
+        expect(response.headers.get(name)).toBe(value);
+      }
     }
   });
 
