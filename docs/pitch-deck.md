@@ -150,7 +150,8 @@ cites a rumor and one that cites a subnet."
 | Secret scan of the whole history | 137 commits, **0 leaks** | — |
 
 *Say:* "Every number on this slide came out of a command in the repository. The drill evidence — the
-kill-switch, the 429, the key rotation, the gitleaks run — is committed in `docs/`."
+kill-switch, the 429, the key rotation, the gitleaks run — is in the issue threads and in
+`docs/`."
 
 ---
 

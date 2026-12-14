@@ -5,8 +5,9 @@ recording: every shot below says what is on the screen, what the narrator says, 
 number backs the claim. The figures are the ones the dry-run of issue #23 actually produced — see
 [`docs/e2e-dry-run.md`](e2e-dry-run.md).
 
-**Target length: 3:45.** The cut points are marked; if you are running long, cut shot 6 (the second
-Telegram replay) and shot 9 (the raw JSON), and you still have 3:05.
+**Target length: 4:30** with all ten shots — the issue asks for 3 to 5 minutes. The cut points are
+marked: drop **shot 9** (the numbers can live on a slide instead) for 4:00, and drop **shot 6** as well
+for 3:20.
 
 ---
 
@@ -25,7 +26,8 @@ Telegram replay) and shot 9 (the raw JSON), and you still have 3:05.
 > If check 3 or 5 fails — the ZIP and the npm package are published by the release workflow, which only
 > runs after the release fix is on `main` — fall back to the local build: `pnpm build`, then load
 > `apps/chrome-extension/dist` as an unpacked extension and start the MCP server with
-> `node apps/mcp-server/dist/index.js`. Say plainly that you are running the local build.
+> `SIGI_CORE_API_URL=https://api.sigi.app node apps/mcp-server/dist/index.js`. Say plainly that you are
+> running the local build.
 
 > If check 2 fails, the Core API half of the video cannot be recorded live. In that case use the
 > recorded dry-run evidence of issue #23 (the screenshots of the verdict cards) and say openly that

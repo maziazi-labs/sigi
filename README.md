@@ -38,6 +38,8 @@ evidence behind it.
 Every surface sends the same request to the same Core API and renders the same **Verdict Card**:
 
 ```jsonc
+// excerpt — the full card also carries request_id, cached, sources, headline and
+// the per-signal latency and cost
 {
   "verdict": { "status": "SAFE", "trust_score": 80, "confidence": 1, "reasons": [ … ] },
   "signals": [
@@ -126,8 +128,9 @@ verdict. The cost of that decision is measured, not guessed — see the tables b
 > published GitHub Release: the extension ZIP is attached to the release and `@sigi/mcp` is pushed to
 > npm. While the npm scope and token are still being provisioned, run the MCP server from a clone
 > instead — `pnpm install && pnpm build && node apps/mcp-server/dist/index.js` — and load the extension
-> from `apps/chrome-extension/dist` after the same build. The current state of both is audited in
-> [`docs/pre-submission-audit.md`](docs/pre-submission-audit.md).
+> from `apps/chrome-extension/dist` after the same build (it targets `https://api.sigi.app` by
+> default; `VITE_SIGI_CORE_API_URL` overrides it at build time). The current state of both is audited
+> in [`docs/pre-submission-audit.md`](docs/pre-submission-audit.md).
 
 ### 1 — Telegram Bot
 
@@ -169,7 +172,10 @@ Claude Desktop (`claude_desktop_config.json`):
 ```
 
 The server exposes four tools — `verify_claim`, `verify_image`, `grounded_research` and `private_verify`
-— and the same four over the Core API's Remote MCP endpoint `POST /mcp`.
+— and the same four over the Core API's Remote MCP endpoint `POST /mcp`. It reads two environment
+variables: `SIGI_CORE_API_URL` (the Core API origin, default `http://localhost:8787`) and
+`SIGI_API_KEY` (optional — without it the server falls back to the IP-rate-limited `public_demo`
+key).
 
 ## Empirical evidence
 
