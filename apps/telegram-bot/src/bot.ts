@@ -973,8 +973,9 @@ export function createBot(botToken: string, options: SigiBotOptions = {}) {
   bot.command("start", async (ctx) => {
     // The handle Telegram reports wins over the configured one, so the
     // welcome message never names a handle the Bot does not answer to.
-    // Telegram usernames are case-insensitive, so the lowercased form works.
-    const mention = `@${await resolveUsername()}`;
+    // `bot.botInfo` is filled by `bot.init()` before the first update
+    // arrives, so the welcome message needs no extra round trip.
+    const mention = `@${bot.botInfo?.username ?? (await resolveUsername())}`;
     await ctx.reply(
       "Sigi verifies images, text claims, and links using 5 Bittensor subnets.\n" +
         `Send me any image, text, or URL here, or reply with ${mention} in a group.`
