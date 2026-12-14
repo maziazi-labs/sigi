@@ -10,9 +10,9 @@
  *   4. 1 private-mode sample -> fail-closed latency for the TEE path
  *
  * Every number written to `RESULTS.md` comes from a response body or a stopwatch
- * around a real request. Nothing is estimated except the cost projection, which
- * is derived from the per-subnet unit prices in `.env.example` combined with the
- * set of subnets the API reported calling.
+ * around a real request, except the subnet price list, which is the published
+ * price list mirrored from `.env.example`. The cost projection is derived from
+ * that price list combined with the set of subnets the API reported calling.
  *
  * Two modes:
  *
@@ -68,6 +68,14 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 
+import {
+  costPerThousand,
+  DEFAULT_UNIT_PRICE_USD,
+  percentile,
+  STUB_RISK_SCORES,
+  STUB_TOKEN_COUNT,
+} from "./lib/stats.js";
+
 type Mode = "live" | "stub";
 
 const MODE: Mode =
@@ -121,11 +129,21 @@ const CACHE_COUNT = Number(process.env.BENCH_CACHE_COUNT ?? 15);
  * the published price list; the harness never bills anything itself.
  */
 const UNIT_PRICE_USD: Record<string, number> = {
-  SN34_BITMIND: Number(process.env.COST_BITMIND_USD ?? 0.002),
-  SN22_DESEARCH: Number(process.env.COST_DESEARCH_USD ?? 0.001),
-  SN23_TRISHOOL: Number(process.env.COST_TRISHOOL_USD ?? 0.0005),
-  SN4_TARGON: Number(process.env.COST_TARGON_USD ?? 0.0015),
-  SN64_CHUTES: Number(process.env.COST_CHUTES_PER_1K_TOKENS ?? 0.0005),
+  SN34_BITMIND: Number(
+    process.env.COST_BITMIND_USD ?? DEFAULT_UNIT_PRICE_USD.SN34_BITMIND,
+  ),
+  SN22_DESEARCH: Number(
+    process.env.COST_DESEARCH_USD ?? DEFAULT_UNIT_PRICE_USD.SN22_DESEARCH,
+  ),
+  SN23_TRISHOOL: Number(
+    process.env.COST_TRISHOOL_USD ?? DEFAULT_UNIT_PRICE_USD.SN23_TRISHOOL,
+  ),
+  SN4_TARGON: Number(
+    process.env.COST_TARGON_USD ?? DEFAULT_UNIT_PRICE_USD.SN4_TARGON,
+  ),
+  SN64_CHUTES: Number(
+    process.env.COST_CHUTES_PER_1K_TOKENS ?? DEFAULT_UNIT_PRICE_USD.SN64_CHUTES,
+  ),
 };
 
 // ---------------------------------------------------------------------------
@@ -284,8 +302,6 @@ function makePng(width: number, height: number, seed: number): Buffer {
  * accounting against it. The response bodies are the minimal shapes each
  * adapter accepts; see `apps/core-api/src/subnets/*.ts`.
  */
-const STUB_TOKEN_COUNT = 640;
-
 function stubJson(res: ServerResponse, body: unknown): void {
   const payload = JSON.stringify(body);
   res.writeHead(200, {
@@ -303,14 +319,17 @@ function stubText(res: ServerResponse, body: string): void {
   res.end(body);
 }
 
-function chatCompletion(riskKey: "evidence_risk" | "risk_score"): unknown {
+function chatCompletion(
+  riskKey: "evidence_risk" | "risk_score",
+  risk: number,
+): unknown {
   return {
     choices: [
       {
         message: {
           role: "assistant",
           content: JSON.stringify({
-            [riskKey]: 0.18,
+            [riskKey]: risk,
             headline: "No independent confirmation found",
             reasons: [
               "No matching primary source was located",
@@ -343,7 +362,10 @@ async function handleStubRequest(
   }
 
   if (path === "/bitmind/detect-image") {
-    stubJson(res, { isAI: false, confidence: 0.07 });
+    stubJson(res, {
+      isAI: false,
+      confidence: STUB_RISK_SCORES.bitmindConfidence,
+    });
     return;
   }
   if (path === "/desearch/search") {
@@ -370,15 +392,15 @@ async function handleStubRequest(
     return;
   }
   if (path === "/trishool/v1/guard") {
-    stubJson(res, { score: 0.11 });
+    stubJson(res, { score: STUB_RISK_SCORES.trishoolScore });
     return;
   }
   if (path === "/chutes/v1/chat/completions") {
-    stubJson(res, chatCompletion("evidence_risk"));
+    stubJson(res, chatCompletion("evidence_risk", STUB_RISK_SCORES.chutesEvidenceRisk));
     return;
   }
   if (path === "/targon/v1/chat/completions") {
-    stubJson(res, chatCompletion("risk_score"));
+    stubJson(res, chatCompletion("risk_score", STUB_RISK_SCORES.targonRiskScore));
     return;
   }
   res.writeHead(404, { "content-type": "application/json" });
@@ -619,13 +641,6 @@ function recordError(suite: SuiteResult, code: string): void {
   suite.errorCodes[code] = (suite.errorCodes[code] ?? 0) + 1;
 }
 
-function percentile(values: number[], fraction: number): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const rank = Math.max(1, Math.ceil(fraction * sorted.length));
-  return sorted[rank - 1];
-}
-
 const round = (value: number | null, digits = 1): string =>
   value === null ? "n/a" : value.toFixed(digits);
 
@@ -695,17 +710,19 @@ function baseBody(
 
 function absorb(suite: SuiteResult, card: VerdictCard): void {
   suite.ok += 1;
-  suite.serverLatenciesMs.push(card.telemetry.total_latency_ms);
   suite.verdicts[card.verdict.status] = (suite.verdicts[card.verdict.status] ?? 0) + 1;
   if (card.cached) {
     suite.cacheHits += 1;
     // A cache hit replays the stored card, so its telemetry and its signals
     // still carry the cost of the original call. That money was not spent
     // again, so it is tracked separately instead of inflating the per-call
-    // cost of this suite.
+    // cost of this suite. The replayed telemetry also carries the *original*
+    // call's server-side latency, so it is not pushed into the server-latency
+    // series either: that column reports what the fresh calls took.
     suite.cachedCostEchoUsd += card.telemetry.estimated_cost_usd;
     return;
   }
+  suite.serverLatenciesMs.push(card.telemetry.total_latency_ms);
   suite.reportedCostUsd += card.telemetry.estimated_cost_usd;
   for (const signal of card.signals) {
     if (signal.status === "skipped") continue;
@@ -861,9 +878,8 @@ async function runPrivateTeeSuite(): Promise<void> {
  * denominator, so the projection covers the whole suite.
  */
 function projectCostPerThousand(suite: SuiteResult): number | null {
-  if (suite.ok === 0) return null;
   const total = Object.values(suite.subnetCostUsd).reduce((sum, value) => sum + value, 0);
-  return (total / suite.ok) * 1000;
+  return costPerThousand(total, suite.ok);
 }
 
 function costBreakdown(suite: SuiteResult): string {
@@ -878,12 +894,19 @@ function render(): string {
   lines.push("# Phase 4 benchmark results");
   lines.push("");
   lines.push(
+    "<!-- Generated by `benchmarks/run-benchmark.ts`. This is the report the site already links to,",
+    "so it is committed on purpose. Do not edit it by hand; re-run the runner instead. -->",
+  );
+  lines.push("");
+  lines.push(
     `Generated by \`benchmarks/run-benchmark.ts\` against \`${API_URL}\` on ${new Date().toISOString()}.`,
   );
   lines.push("");
   lines.push(
     "Every latency figure is a stopwatch around a real HTTP request. Every verdict and cost figure is read",
-    "back from the response body the Core API returned. Nothing in this file is hand-written.",
+    "back from the response body the Core API returned. The subnet prices in the price list below are the",
+    "one exception: they are the published prices, mirrored from `.env.example` as they were at the time of",
+    "the run.",
   );
   lines.push("");
 
@@ -945,6 +968,12 @@ function render(): string {
   );
   lines.push("");
   lines.push(
+    "The server-latency columns report the fresh calls only. A cache hit replays the stored telemetry of",
+    "the original call, so cached cards are left out of the percentiles; the cache suite therefore has no",
+    "server-reported latency of its own and shows `n/a`.",
+  );
+  lines.push("");
+  lines.push(
     "| Suite | p50 server latency (ms) | p95 server latency (ms) | Cost charged by the API (USD) | Cost per 1,000 calls (USD) |",
   );
   lines.push("| :--- | ---: | ---: | ---: | ---: |");
@@ -993,8 +1022,9 @@ function render(): string {
   lines.push("## Published subnet price list");
   lines.push("");
   lines.push(
-    "These are the per-call prices the Core API charges against, mirrored from `.env.example`.",
-    "The Chutes line is priced per 1,000 tokens, not per call.",
+    "These are the published per-call prices the Core API charges against, mirrored from `.env.example`",
+    "at the time of the run. They are the published price list, not a measurement. The Chutes line is",
+    "priced per 1,000 tokens, not per call.",
   );
   lines.push("");
   lines.push("| Subnet | Price (USD) |");
@@ -1051,7 +1081,10 @@ function render(): string {
     lines.push("pnpm --filter @sigi/benchmarks run run");
   } else {
     lines.push(`CORE_API_URL=${API_URL} \\`);
-    lines.push(`CORE_API_KEY=${API_KEY} \\`);
+    // The key is deliberately not written into the report: the report is
+    // committed, and a deployment key would end up in cleartext in the
+    // repository history.
+    lines.push("CORE_API_KEY=<your key> \\");
     if (ROTATE_IP) lines.push("BENCH_ROTATE_IP=1 \\");
     lines.push("pnpm --filter @sigi/benchmarks run run");
   }

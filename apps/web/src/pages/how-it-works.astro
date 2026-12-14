@@ -155,14 +155,18 @@ import Layout from "../layouts/Layout.astro";
   <section class="section" aria-labelledby="benchmark-title" id="benchmarks">
     <h2 id="benchmark-title">Phase 4 benchmark: measured results</h2>
     <p class="lede">
-      Every figure below comes from a run of <code>benchmarks/run-benchmark.ts</code> on 2026-12-14.
+      Every Sigi figure below comes from a run of <code>benchmarks/run-benchmark.ts</code> on 2026-12-14.
       The runner drives a real Core API over HTTP and reads the latency, the verdicts and the cost
-      back out of each response, so nothing on this page is hand-written. The full run is published
-      in <code>benchmarks/RESULTS.md</code>.
+      back out of each response. The Web2 comparison row is the exception: it lists the published
+      list prices from the vendor pricing pages cited in the repository README, not measured values.
+      The full run is published in <code>benchmarks/RESULTS.md</code>.
     </p>
     <div class="card table-wrap">
       <table>
-        <caption>Measured Phase 4 benchmark results, 2026-12-14. 81 requests, none failed.</caption>
+        <caption>
+          Phase 4 benchmark results, 2026-12-14. 81 requests, none failed. The Web2 row compares
+          published list prices.
+        </caption>
         <thead>
           <tr>
             <th scope="col">Suite</th>
@@ -189,7 +193,7 @@ import Layout from "../layouts/Layout.astro";
           <tr>
             <th scope="row">Latency</th>
             <td>p50 and p95 per surface</td>
-            <td>Text and URL p50 1.7 ms, p95 3.1 ms; images p50 1.5 ms, p95 2.3 ms; cache hit p50 0.5 ms, p95 0.7 ms</td>
+            <td>Text and URL p50 1.7 ms, p95 3.8 ms; images p50 1.6 ms, p95 3.3 ms; cache hit p50 0.5 ms, p95 0.7 ms</td>
           </tr>
           <tr>
             <th scope="row">Cost per 1,000 verifications</th>
