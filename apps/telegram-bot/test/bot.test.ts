@@ -322,6 +322,18 @@ describe("verdict card rendering (issue #7)", () => {
     expect(labels.join(" ")).not.toContain("Private");
   });
 
+  it("bounds the share query so a long headline cannot break the message", () => {
+    const card = {
+      ...VERDICT_CARD,
+      verdict: { ...VERDICT_CARD.verdict, headline: "h".repeat(500) },
+    };
+
+    const markup = renderVerdictCard(card).keyboard.inline_keyboard;
+    const share = markup.flat().find((button) => "switch_inline_query" in button);
+
+    expect(share?.switch_inline_query.length).toBeLessThanOrEqual(64);
+  });
+
   it("renders the quota of the caller", () => {
     const text = renderQuota(QUOTA);
 
@@ -418,6 +430,113 @@ describe("media gate (issue #7)", () => {
     if (target.ok && target.kind === "url") {
       expect(target.url).toBe("https://example.com/scam");
     }
+  });
+});
+
+describe("url extraction (issue #7)", () => {
+  it("drops the punctuation that follows a link in a sentence", () => {
+    const target = resolveTarget({
+      message_id: 1,
+      text: "check this https://example.com/scam, thanks",
+    });
+
+    expect(target.ok).toBe(true);
+    if (target.ok && target.kind === "url") {
+      expect(target.url).toBe("https://example.com/scam");
+    }
+  });
+
+  it("drops a bracket that follows the host of a link", () => {
+    const target = resolveTarget({
+      message_id: 2,
+      text: "check this (https://example.com/scam)",
+    });
+
+    expect(target.ok).toBe(true);
+    if (target.ok && target.kind === "url") {
+      expect(target.url).toBe("https://example.com/scam");
+    }
+  });
+
+  it("keeps a bracket that belongs to the path of a link", () => {
+    const target = resolveTarget({
+      message_id: 3,
+      text: "see https://example.com/wiki/Foo_(bar)",
+    });
+
+    expect(target.ok).toBe(true);
+    if (target.ok && target.kind === "url") {
+      expect(target.url).toBe("https://example.com/wiki/Foo_(bar)");
+    }
+  });
+});
+
+describe("caller id (issue #7)", () => {
+  it("keeps the caller id digits-only for a group message without a sender", async () => {
+    const { fetchImpl, calls } = fakeFetch(() => ({ body: VERDICT_CARD }));
+    const reply = fakeReply();
+    const deps = depsFor({
+      core: { baseUrl: "http://core.test", apiKey: API_KEY, fetchImpl },
+    });
+
+    await handleIncomingMessage(deps, {
+      message: {
+        message_id: 94,
+        text: "@SigiBot check this https://example.com/x",
+      },
+      chat: { id: CHAT_ID, type: "supergroup" },
+      from: undefined,
+      reply,
+    });
+
+    const verifyCall = calls.find((call) => call.url.endsWith("/v1/verify"));
+    expect(verifyCall?.headers.get("x-caller-id")).toMatch(/^tg:\d{1,20}$/);
+  });
+
+  it("keeps the caller id digits-only for /quota without a sender", async () => {
+    const { fetchImpl, calls } = fakeFetch(() => ({ body: QUOTA }));
+    const reply = fakeReply();
+    const deps = depsFor({
+      core: { baseUrl: "http://core.test", apiKey: API_KEY, fetchImpl },
+    });
+
+    await handleQuotaCommand(deps, {
+      message: { message_id: 95, text: "/quota" },
+      chat: { id: CHAT_ID, type: "supergroup" },
+      from: undefined,
+      reply,
+    });
+
+    expect(calls[0].headers.get("x-caller-id")).toMatch(/^tg:\d{1,20}$/);
+  });
+
+  it("charges a digits-only bucket in Auto-Guard without a sender", async () => {
+    const seen: string[] = [];
+    const reply = fakeReply();
+    const deps = depsFor({
+      api: fakeAutoguardApi({
+        async getGroupState(chatId, callerId) {
+          seen.push(callerId);
+          return {
+            chat_id: chatId,
+            enabled: true,
+            enabled_by_user_id: "1",
+            window_date: "2026-12-14",
+            scan_count: 0,
+          };
+        },
+      }),
+    });
+
+    await handleIncomingMessage(deps, {
+      message: { message_id: 96, text: "https://example.com/x" },
+      chat: { id: CHAT_ID, type: "supergroup" },
+      from: undefined,
+      reply,
+    });
+
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((callerId) => /^\d{1,20}$/.test(callerId))).toBe(true);
   });
 });
 
@@ -724,6 +843,39 @@ describe("message handlers (issue #7)", () => {
 
     expect(reply.replies[0].text).toContain("10 MB");
     expect(calls).toHaveLength(0);
+  });
+
+  it("reads the group state once per Auto-Guard pass", async () => {
+    let stateCalls = 0;
+    const reply = fakeReply();
+    const deps = depsFor({
+      api: fakeAutoguardApi({
+        async getGroupState(chatId) {
+          stateCalls += 1;
+          return {
+            chat_id: chatId,
+            enabled: true,
+            enabled_by_user_id: "1",
+            window_date: "2026-12-14",
+            scan_count: 0,
+          };
+        },
+      }),
+    });
+
+    await handleIncomingMessage(
+      deps,
+      contextOf(
+        {
+          message_id: 97,
+          photo: [{ file_id: "p", file_size: 1000, mime_type: "image/jpeg" }],
+        },
+        reply,
+        "supergroup"
+      )
+    );
+
+    expect(stateCalls).toBe(1);
   });
 
   it("sends a new message when the throttle forbids an in-place edit", async () => {

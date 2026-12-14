@@ -3,6 +3,7 @@ import { Bot, InlineKeyboard } from "grammy";
 import {
   QuotaResponseSchema,
   VerdictCardSchema,
+  type AutoguardGroupState,
   type QuotaResponse,
   type VerdictCard,
   type VerdictStatus,
@@ -54,6 +55,13 @@ const MAX_TEXT_LENGTH = 4000;
 
 /** Longest URL the Core API accepts. */
 const MAX_URL_LENGTH = 2048;
+
+/**
+ * Longest inline query of the "Share verdict" button. The headline comes
+ * from the Core API and is not bounded by the contract, so the query is
+ * cut to keep the button valid.
+ */
+const MAX_SHARE_QUERY_LENGTH = 64;
 
 const URL_PATTERN = /\bhttps?:\/\/\S+/i;
 
@@ -212,7 +220,10 @@ export function renderVerdictCard(card: VerdictCard): {
   }
   keyboard.switchInline(
     "Share verdict",
-    `${card.verdict.status}: ${card.verdict.headline}`
+    `${card.verdict.status}: ${card.verdict.headline}`.slice(
+      0,
+      MAX_SHARE_QUERY_LENGTH
+    )
   );
 
   return { text: lines.join("\n"), keyboard };
@@ -337,9 +348,46 @@ export type VerificationTarget =
   | { ok: true; kind: "image"; file: MediaFileMeta; caption?: string }
   | { ok: false; message: string };
 
+/** The closing bracket and the bracket that opens it. */
+const BRACKET_PAIRS: Record<string, string> = {
+  ")": "(",
+  "]": "[",
+  "}": "{",
+};
+
+/**
+ * Removes the punctuation that follows a link in a sentence, so the Core
+ * API does not fetch a host such as `example.com,` and no path keeps a
+ * trailing comma. A closing bracket is only removed when it has no
+ * matching opening bracket, so `…/Foo_(bar)` stays intact.
+ */
+export function trimUrlPunctuation(candidate: string): string {
+  let end = candidate.length;
+  while (end > 0) {
+    const char = candidate[end - 1];
+    if (". ,;:!?'\"".includes(char)) {
+      end -= 1;
+      continue;
+    }
+    const opener = BRACKET_PAIRS[char];
+    if (opener) {
+      const prefix = candidate.slice(0, end - 1);
+      const closers = prefix.split(char).length - 1;
+      const openers = prefix.split(opener).length - 1;
+      // The bracket closes an opening bracket of the link, so it belongs
+      // to the link itself.
+      if (openers > closers) break;
+      end -= 1;
+      continue;
+    }
+    break;
+  }
+  return candidate.slice(0, end);
+}
+
 function extractUrl(text: string): string | undefined {
   const match = URL_PATTERN.exec(text);
-  return match ? match[0] : undefined;
+  return match ? trimUrlPunctuation(match[0]) : undefined;
 }
 
 /**
@@ -471,13 +519,25 @@ export async function verifyAndReply(
   });
 }
 
+/**
+ * The Core API accepts the caller id as `tg:<user_id>`, so the value must
+ * consist of digits only. A group, supergroup or channel chat id is
+ * negative and a channel post carries no sender at all, so the chat id is
+ * used as a positive fallback.
+ */
+export function resolveCallerId(ctx: SigiContext): string {
+  const senderId = ctx.from?.id;
+  if (senderId !== undefined) return String(Math.abs(senderId));
+  return String(Math.abs(ctx.chat.id));
+}
+
 /** `/verify` — verifies the argument, the replied message, or nothing. */
 export async function handleVerifyCommand(
   deps: SigiHandlerDeps,
   ctx: SigiContext,
   args?: string
 ): Promise<void> {
-  const callerId = String(ctx.from?.id ?? ctx.chat.id);
+  const callerId = resolveCallerId(ctx);
   const trimmed = args?.trim();
 
   if (trimmed) {
@@ -506,7 +566,7 @@ export async function handleQuotaCommand(
   deps: SigiHandlerDeps,
   ctx: SigiContext
 ): Promise<void> {
-  const callerId = String(ctx.from?.id ?? ctx.chat.id);
+  const callerId = resolveCallerId(ctx);
   try {
     const quota = await fetchQuotaWithCoreApi(deps.core, callerId);
     await ctx.reply.send(renderQuota(quota));
@@ -624,12 +684,32 @@ export async function handleIncomingMessage(
       isGroup
         ? resolveAddressedTarget(message, deps.botUsername)
         : resolveTarget(message),
-      String(ctx.from?.id ?? ctx.chat.id)
+      resolveCallerId(ctx)
     );
     return;
   }
 
   await runAutoguard(deps, ctx);
+}
+
+/**
+ * Wraps the Auto-Guard API so the state of the group is read once per
+ * pass: the image pre-check and the scan ask for the same state.
+ */
+function withCachedGroupState(api: AutoguardApi): AutoguardApi {
+  const cache = new Map<string, Promise<AutoguardGroupState>>();
+  return {
+    ...api,
+    getGroupState(chatId, callerId) {
+      const key = `${chatId}:${callerId}`;
+      let state = cache.get(key);
+      if (!state) {
+        state = api.getGroupState(chatId, callerId);
+        cache.set(key, state);
+      }
+      return state;
+    },
+  };
 }
 
 /**
@@ -642,16 +722,18 @@ async function runAutoguard(
   ctx: SigiContext
 ): Promise<void> {
   const chatId = String(ctx.chat.id);
-  const authorId = String(ctx.from?.id ?? chatId);
+  const authorId = resolveCallerId(ctx);
   const target = resolveTarget(ctx.message);
   if (!target.ok) return;
+
+  const api = withCachedGroupState(deps.api);
 
   // An image always escalates, so it is only downloaded when the group
   // actually opted in — otherwise every picture would cost a download.
   if (target.kind === "image") {
     let enabled = false;
     try {
-      enabled = (await deps.api.getGroupState(chatId, authorId)).enabled;
+      enabled = (await api.getGroupState(chatId, authorId)).enabled;
     } catch {
       return;
     }
@@ -670,7 +752,7 @@ async function runAutoguard(
     chatId,
     authorId,
     content: built.content,
-    api: deps.api,
+    api,
     scan: deps.scanner,
   });
 
