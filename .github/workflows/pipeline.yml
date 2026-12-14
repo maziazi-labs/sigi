@@ -161,7 +161,7 @@ jobs:
   web-deploy:
     name: web deploy
     needs: [changes, web, cloudflare-ready]
-    if: needs.cloudflare-ready.outputs.ready == 'true' && (needs.changes.outputs.web_deploy == 'true' || github.event_name == 'workflow_dispatch')
+    if: needs.cloudflare-ready.outputs.ready == 'true' && (needs.changes.outputs.web_deploy == 'true' || (github.event_name == 'pull_request' && needs.changes.outputs.web == 'true') || github.event_name == 'workflow_dispatch')
     uses: maziazi-labs/ci-templates/.github/workflows/cd-frontend.yml@v1.5.0
     with:
       mode: ${{ github.event_name == 'pull_request' && 'preview' || 'production' }}
