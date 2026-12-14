@@ -33,7 +33,11 @@ import {
   type AuthContext,
 } from "./security/auth.js";
 import { CircuitBreakerRegistry } from "./security/circuitBreaker.js";
-import { bodySizeGuard, maintenanceKillSwitch } from "./security/headers.js";
+import {
+  bodySizeGuard,
+  maintenanceKillSwitch,
+  securityHeaders,
+} from "./security/headers.js";
 import {
   GlobalDailyCapError,
   QuotaExceededError,
@@ -269,6 +273,11 @@ function assertMcpQuota(
 
 export function createApp(getRuntime: () => Runtime): Hono {
   const app = new Hono();
+
+  // Baseline response hardening (CSP, HSTS, nosniff, frame denial). Mounted
+  // first so every response carries the headers, including the kill-switch
+  // answer and the error bodies.
+  app.use("*", securityHeaders());
 
   // Emergency kill-switch: checked per request, so a runtime env toggle stops
   // upstream subnet spend immediately. `/health` stays exempt for probes.

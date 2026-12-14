@@ -16,6 +16,7 @@ import {
 } from "../src/security/circuitBreaker.js";
 import {
   BODY_SIZE_LIMITS,
+  DEFAULT_SECURITY_HEADERS,
   bodySizeGuard,
   corsAllowlist,
   filterSafeSourceUrls,
@@ -369,6 +370,19 @@ describe("HTTP headers, CORS, body limits, kill-switch, log redaction", () => {
       expect(body.status).toBe("down");
     } finally {
       delete process.env.SIGI_MAINTENANCE_MODE;
+    }
+  });
+
+  it("serves the default security headers on every response of the real app", async () => {
+    const app = createApp(() => {
+      throw new Error("runtime must not be touched for this assertion");
+    });
+
+    const response = await app.request("/health");
+
+    expect(response.status).toBe(503);
+    for (const [name, value] of Object.entries(DEFAULT_SECURITY_HEADERS)) {
+      expect(response.headers.get(name)).toBe(value);
     }
   });
 
