@@ -501,13 +501,19 @@ function readEmittedScripts(dir: string): string {
 
 test.describe("the origin of a build", () => {
   test("reads the origin from a .env file and uses it in the manifest and in the bundle", async () => {
-    const mode = "e2eorigin";
+    const mode = `e2eorigin-${process.pid}`;
     const origin = "https://dotenv.example.com";
     // The origin is configured through a mode-specific `.env` file, not through
     // the shell environment: a build that only read `process.env` would ship a
     // manifest and a bundle that call two different origins.
+    //
+    // The mode carries the process id, so two runs of the suite never share
+    // the env file or the build directory.
     const envFile = join(EXTENSION_ROOT, `.env.${mode}.local`);
-    const outDir = join(EXTENSION_ROOT, "node_modules/.cache/sigi-origin-build");
+    const outDir = join(
+      EXTENSION_ROOT,
+      `node_modules/.cache/sigi-origin-build-${process.pid}`
+    );
 
     try {
       writeFileSync(envFile, `VITE_SIGI_CORE_API_URL=${origin}\n`);
