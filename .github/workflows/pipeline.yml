@@ -65,6 +65,7 @@ jobs:
     outputs:
       workspace: ${{ steps.filter.outputs.workspace }}
       web: ${{ steps.filter.outputs.web }}
+      web_deploy: ${{ steps.filter.outputs.web_deploy }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -89,6 +90,11 @@ jobs:
             web:
               - 'apps/web/**'
               - '.github/workflows/pipeline.yml'
+            # The production deploy must only fire when the site itself
+            # changed. A workflow-only commit re-runs the `web` job (so the
+            # new steps are exercised) but must not publish an unchanged site.
+            web_deploy:
+              - 'apps/web/**'
 
   workspace:
     name: workspace
@@ -155,7 +161,7 @@ jobs:
   web-deploy:
     name: web deploy
     needs: [changes, web, cloudflare-ready]
-    if: needs.cloudflare-ready.outputs.ready == 'true' && (needs.changes.outputs.web == 'true' || github.event_name == 'workflow_dispatch')
+    if: needs.cloudflare-ready.outputs.ready == 'true' && (needs.changes.outputs.web_deploy == 'true' || github.event_name == 'workflow_dispatch')
     uses: maziazi-labs/ci-templates/.github/workflows/cd-frontend.yml@v1.5.0
     with:
       mode: ${{ github.event_name == 'pull_request' && 'preview' || 'production' }}
