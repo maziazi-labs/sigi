@@ -239,6 +239,10 @@ describe("service worker staging", () => {
 
     // The panel of another tab must not be able to answer for this tab.
     expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
+
+    // A foreign answer is ignored like an unanswered query: the worker waits
+    // between attempts instead of flooding the messaging channel.
+    expect(mock.queries.length).toBeLessThanOrEqual(20);
   }, 10_000);
 
   it("purges a staged payload that nobody consumed", async () => {

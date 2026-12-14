@@ -158,11 +158,14 @@ async function queryPrivateMode(tabId: number): Promise<boolean | null> {
       deadline - Date.now()
     )) as { privateModeActive?: unknown; tabId?: unknown } | undefined;
 
-    // A panel of another tab answered: it does not speak for this tab.
-    if (response && response.tabId !== tabId) continue;
+    // A panel of another tab answered: it does not speak for this tab, so the
+    // answer is ignored and the query is retried like an unanswered one.
+    const isForeignAnswer = response !== undefined && response.tabId !== tabId;
 
-    const active = response?.privateModeActive;
-    if (typeof active === "boolean") return active;
+    if (!isForeignAnswer) {
+      const active = response?.privateModeActive;
+      if (typeof active === "boolean") return active;
+    }
 
     await new Promise((resolve) =>
       setTimeout(resolve, PRIVATE_MODE_QUERY_RETRY_MS)
