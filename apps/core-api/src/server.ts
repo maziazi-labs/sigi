@@ -132,6 +132,7 @@ function errorBody(
 function toErrorResponse(error: unknown): {
   status: ContentfulStatusCode;
   body: ErrorResponse;
+  retryAfterSeconds?: number;
 } {
   if (error instanceof AuthError) {
     return { status: error.status, body: errorBody(error.code, error.message) };
@@ -174,6 +175,7 @@ function toErrorResponse(error: unknown): {
         error.message,
         error.retryAfterSeconds
       ),
+      retryAfterSeconds: error.retryAfterSeconds,
     };
   }
   if (error instanceof GlobalDailyCapError) {
@@ -184,12 +186,14 @@ function toErrorResponse(error: unknown): {
         error.message,
         error.retryAfterSeconds
       ),
+      retryAfterSeconds: error.retryAfterSeconds,
     };
   }
   if (error instanceof PrivateTeeUnavailableError) {
     return {
       status: 503,
       body: errorBody("PRIVATE_TEE_UNAVAILABLE", error.message, 60),
+      retryAfterSeconds: 60,
     };
   }
 
@@ -199,6 +203,18 @@ function toErrorResponse(error: unknown): {
     status: 500,
     body: errorBody("INTERNAL_ERROR", "Unexpected internal error"),
   };
+}
+
+/**
+ * Writes the published error body and mirrors the retry hint of the error
+ * into the `Retry-After` header, which the CORS allowlist already exposes.
+ */
+function jsonError(c: Context, error: unknown) {
+  const { status, body, retryAfterSeconds } = toErrorResponse(error);
+  if (retryAfterSeconds !== undefined) {
+    c.header("Retry-After", String(retryAfterSeconds));
+  }
+  return c.json(body, status);
 }
 
 function remoteAddressOf(c: Context): string | null {
@@ -364,8 +380,7 @@ export function createApp(getRuntime: () => Runtime): Hono {
       }
       return c.json(parsed.data, 200);
     } catch (error) {
-      const { status, body } = toErrorResponse(error);
-      return c.json(body, status as 400);
+      return jsonError(c, error);
     }
   });
 
@@ -382,8 +397,7 @@ export function createApp(getRuntime: () => Runtime): Hono {
       });
       return c.json(body, 200);
     } catch (error) {
-      const { status, body } = toErrorResponse(error);
-      return c.json(body, status);
+      return jsonError(c, error);
     }
   });
 
@@ -397,8 +411,7 @@ export function createApp(getRuntime: () => Runtime): Hono {
       });
       return c.json(body, 200);
     } catch (error) {
-      const { status, body } = toErrorResponse(error);
-      return c.json(body, status);
+      return jsonError(c, error);
     }
   });
 
@@ -412,8 +425,7 @@ export function createApp(getRuntime: () => Runtime): Hono {
       });
       return c.json(body, 200);
     } catch (error) {
-      const { status, body } = toErrorResponse(error);
-      return c.json(body, status);
+      return jsonError(c, error);
     }
   });
 
@@ -472,8 +484,7 @@ export function createApp(getRuntime: () => Runtime): Hono {
       }
       return c.json(validated.data, 200);
     } catch (error) {
-      const { status, body } = toErrorResponse(error);
-      return c.json(body, status);
+      return jsonError(c, error);
     }
   });
 
@@ -499,8 +510,7 @@ export function createApp(getRuntime: () => Runtime): Hono {
         auth,
       });
     } catch (error) {
-      const { status, body } = toErrorResponse(error);
-      return c.json(body, status);
+      return jsonError(c, error);
     }
   });
 
