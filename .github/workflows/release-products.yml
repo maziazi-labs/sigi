@@ -47,9 +47,14 @@ jobs:
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @sigi/shared-types build && pnpm --filter @sigi/chrome-extension build
+      - name: Check the generated manifest is part of the build
+        run: test -f apps/chrome-extension/dist/manifest.json
       - name: Zip MV3 extension bundle
+        # The build already writes `dist/manifest.json` with the
+        # `host_permissions` of the origin the bundle calls. Copying the
+        # checked-in manifest over it would drop that origin and Chrome would
+        # block the request at runtime.
         run: |
-          cp apps/chrome-extension/manifest.json apps/chrome-extension/dist/manifest.json
           cd apps/chrome-extension/dist
           zip -r "../../../sigi-extension-${GITHUB_REF_NAME}.zip" .
       - name: Upload ZIP to GitHub Release

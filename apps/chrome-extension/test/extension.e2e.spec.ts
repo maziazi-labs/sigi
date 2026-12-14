@@ -14,6 +14,7 @@ import { build } from "vite";
 import type { VerdictCard } from "@sigi/shared-types";
 
 const EXTENSION_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const REPO_ROOT = dirname(dirname(EXTENSION_ROOT));
 const DIST_DIR = join(EXTENSION_ROOT, "dist");
 const CORE_API_URL = "**/v1/verify";
 
@@ -536,6 +537,69 @@ test.describe("the origin of a build", () => {
     } finally {
       rmSync(envFile, { force: true });
       rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  test("keeps the configured origin in the manifest that the release ZIP ships", async () => {
+    const mode = `e2erelease-${process.pid}`;
+    const origin = "https://release.example.com";
+    // The release job packages `apps/chrome-extension/dist` as the ZIP that
+    // ships in the GitHub Release, so the manifest in the build output is the
+    // one that has to cover the configured origin.
+    const envFile = join(EXTENSION_ROOT, `.env.${mode}.local`);
+    const outDir = join(
+      EXTENSION_ROOT,
+      `node_modules/.cache/sigi-release-build-${process.pid}`
+    );
+    const zipDir = mkdtempSync(join(tmpdir(), "sigi-release-zip-"));
+
+    try {
+      writeFileSync(envFile, `VITE_SIGI_CORE_API_URL=${origin}\n`);
+
+      await build({
+        root: EXTENSION_ROOT,
+        mode,
+        logLevel: "error",
+        build: { outDir, emptyOutDir: true },
+      });
+
+      const zipPath = join(zipDir, "sigi-extension.zip");
+      execFileSync("zip", ["-r", zipPath, "."], { cwd: outDir });
+
+      const manifest = JSON.parse(
+        execFileSync("unzip", ["-p", zipPath, "manifest.json"], {
+          encoding: "utf8",
+        })
+      ) as { host_permissions?: string[] };
+
+      // The shipped manifest must cover the origin the bundle calls,
+      // otherwise Chrome blocks the request at runtime.
+      expect(manifest.host_permissions).toContain(`${origin}/*`);
+      expect(readEmittedScripts(outDir)).toContain(origin);
+
+      const workflow = readFileSync(
+        join(REPO_ROOT, ".github/workflows/release-products.yml"),
+        "utf8"
+      );
+
+      // The release job ships the generated manifest, so it must check that
+      // the build produced it...
+      expect(workflow).toContain("apps/chrome-extension/dist/manifest.json");
+
+      // ...and it must never replace it with the checked-in manifest: that
+      // copy drops the configured origin from `host_permissions`.
+      const manifestCopies = workflow
+        .split("\n")
+        .filter(
+          (line) =>
+            /(^|\s)(cp|mv|rsync)(\s|$)/.test(line) &&
+            line.includes("manifest.json")
+        );
+      expect(manifestCopies).toEqual([]);
+    } finally {
+      rmSync(envFile, { force: true });
+      rmSync(outDir, { recursive: true, force: true });
+      rmSync(zipDir, { recursive: true, force: true });
     }
   });
 });
