@@ -7,12 +7,6 @@ import {
 } from "../lib/constants.js";
 import { isPendingDeclined } from "../lib/privateModeProtocol.js";
 import { validateVerifyInput, MAX_TEXT_LENGTH } from "../lib/request.js";
-import {
-  answerPrivateModeQuery,
-  createPrivateModeToggle,
-  isPrivateModeQuery,
-  resolvePanelTabId,
-} from "../lib/privateMode.js";
 import type { PendingVerification, VerifyInput } from "../lib/types.js";
 import { formatRetryAfter, isStalePending } from "../lib/verdict.js";
 import { servesWindow } from "./panelScope.js";
@@ -96,7 +90,7 @@ export function App() {
 
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener(listener);
-  }, [privateModeToggle]);
+  }, []);
 
   const runVerification = useCallback(async (input: VerifyInput) => {
     const sequence = ++requestSequence.current;

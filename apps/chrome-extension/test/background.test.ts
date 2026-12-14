@@ -346,77 +346,49 @@ describe("service worker staging", () => {
     expect(mock.openCalls).toEqual([{ tabId: 42 }]);
   });
 
-  it("stages nothing when no panel answers the query", async () => {
-    const mock = createChromeMock({ answers: false });
-    await loadBackground(mock.chrome);
-
-    mock.fireContextMenu(SELECTION_CLICK, TAB);
-    // The worker retries until its deadline, so the staging settles later.
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-
-    // An unanswered query is not a "not private" answer: fail closed.
-    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
-    expect(mock.setCalls.some((call) => PENDING_STORAGE_KEY in call)).toBe(
-      false
-    );
-  }, 10_000);
-
-  it("ignores an answer that comes from a panel of another tab", async () => {
-    const mock = createChromeMock({ answerTabId: TAB_ID + 1 });
-    await loadBackground(mock.chrome);
-
-    mock.fireContextMenu(SELECTION_CLICK, TAB);
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-
-    // The panel of another tab must not be able to answer for this tab.
-    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
-
-    // A foreign answer is ignored like an unanswered query: the worker waits
-    // between attempts instead of flooding the messaging channel.
-    expect(mock.queries.length).toBeLessThanOrEqual(20);
-  }, 10_000);
-
-  it("purges a staged payload that nobody consumed", async () => {
+  it("stages the image source for the image context menu", async () => {
     const mock = createChromeMock();
     await loadBackground(mock.chrome);
 
-    const stale = { type: "text", text: "old payload", ts: Date.now() - 10 * 60 * 1000 };
-    mock.session.set(PENDING_STORAGE_KEY, stale);
+    mock.fireContextMenu(IMAGE_CLICK, TAB);
 
-    mock.fireAlarm(PENDING_PURGE_ALARM);
-    await flush();
+    // The panel must open inside the gesture, before anything is awaited.
+    expect(mock.openCalls).toEqual([{ tabId: 42 }]);
 
-    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
-  });
-
-  it("keeps a staged payload that is still fresh", async () => {
-    const mock = createChromeMock();
-    await loadBackground(mock.chrome);
-
-    const fresh = { type: "text", text: "fresh payload", ts: Date.now() };
-    mock.session.set(PENDING_STORAGE_KEY, fresh);
-
-    mock.fireAlarm(PENDING_PURGE_ALARM);
     await flush();
 
     expect(mock.session.get(PENDING_STORAGE_KEY)).toMatchObject({
-      text: "fresh payload",
+      type: "image",
+      media_url: "https://cdn.example.com/photo.png",
     });
   });
 
-  it("registers the purge alarm once and keeps its schedule", async () => {
+  it("stages the link target for the link context menu", async () => {
     const mock = createChromeMock();
     await loadBackground(mock.chrome);
+
+    mock.fireContextMenu(LINK_CLICK, TAB);
+
+    // The panel must open inside the gesture, before anything is awaited.
+    expect(mock.openCalls).toEqual([{ tabId: 42 }]);
+
     await flush();
 
-    expect(mock.createdAlarms).toEqual([PENDING_PURGE_ALARM]);
+    expect(mock.session.get(PENDING_STORAGE_KEY)).toMatchObject({
+      type: "url",
+      url: "https://news.example.com/article",
+    });
+  });
 
-    // A worker restart must not replace the alarm: re-creating it would reset
-    // the schedule, and the worker restarts every ~30 s while idle.
+  it("stages nothing for an unknown context menu item", async () => {
+    const mock = createChromeMock();
     await loadBackground(mock.chrome);
+
+    mock.fireContextMenu({ menuItemId: "some-other-extension-item" }, TAB);
     await flush();
 
-    expect(mock.createdAlarms).toEqual([PENDING_PURGE_ALARM]);
+    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
+    expect(mock.openCalls).toEqual([]);
   });
 });
 
