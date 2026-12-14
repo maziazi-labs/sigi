@@ -30,8 +30,12 @@ SPEC.md
 PLAN.md
 TASKS.md
 GOLDFISH_REVIEW.md
+Dokumentasi.md
+REVIEW_NOTES.md
+GOAL.md
 .cursor/
 .claude/
 .agent/
 .agents/
 .dev/
+.zcode/

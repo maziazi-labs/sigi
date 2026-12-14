@@ -16,6 +16,7 @@ import {
 } from "../src/security/circuitBreaker.js";
 import {
   BODY_SIZE_LIMITS,
+  DEFAULT_SECURITY_HEADERS,
   bodySizeGuard,
   corsAllowlist,
   filterSafeSourceUrls,
@@ -369,6 +370,25 @@ describe("HTTP headers, CORS, body limits, kill-switch, log redaction", () => {
       expect(body.status).toBe("down");
     } finally {
       delete process.env.SIGI_MAINTENANCE_MODE;
+    }
+  });
+
+  it("serves the default security headers on every response of the real app", async () => {
+    const app = createApp(() => {
+      throw new Error("runtime must not be touched for this assertion");
+    });
+
+    // The error route of the runtime (`/health` answers 503) and the unknown
+    // route (404) are asserted together: the headers are set after the
+    // handler, so they have to survive both a handled error and the default
+    // Hono answer.
+    for (const path of ["/health", "/not-a-route"]) {
+      const response = await app.request(path);
+
+      expect(response.status).toBe(path === "/health" ? 503 : 404);
+      for (const [name, value] of Object.entries(DEFAULT_SECURITY_HEADERS)) {
+        expect(response.headers.get(name)).toBe(value);
+      }
     }
   });
 

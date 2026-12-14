@@ -132,6 +132,45 @@ jobs:
       - run: pnpm --filter @sigi/chrome-extension exec playwright install --with-deps chromium
       - run: pnpm --filter @sigi/chrome-extension test:e2e
 
+  smoke:
+    name: smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      # The deployed web hub (Cloudflare Workers). It is a public hostname, so a
+      # probe failure is a real outage and has to fail the pipeline.
+      SIGI_WEB_HUB_URL: https://sigi-web.maziazi.workers.dev/
+    steps:
+      # The published web hub is the only production surface that answers from a
+      # public hostname today, so it is probed on every run of the pipeline.
+      - name: check the live web hub
+        run: |
+          status=$(curl --silent --show-error --location --max-time 30 \
+            --output /dev/null --write-out '%{http_code}' \
+            "$SIGI_WEB_HUB_URL")
+          echo "GET $SIGI_WEB_HUB_URL -> $status"
+          test "$status" = "200"
+
+      # The Core API health check stays behind a repository variable so the
+      # check can be switched on the moment the production hostname resolves.
+      # The variable holds the full health URL, for example
+      # `https://api.sigi.app/health`.
+      - name: check the live core api
+        if: vars.SIGI_CORE_API_HEALTH_URL != ''
+        env:
+          SIGI_CORE_API_HEALTH_URL: ${{ vars.SIGI_CORE_API_HEALTH_URL }}
+        run: |
+          status=$(curl --silent --show-error --location --max-time 30 \
+            --output /dev/null --write-out '%{http_code}' \
+            "$SIGI_CORE_API_HEALTH_URL")
+          echo "GET $SIGI_CORE_API_HEALTH_URL -> $status"
+          test "$status" = "200"
+
+      - name: report the pending core api health check
+        if: vars.SIGI_CORE_API_HEALTH_URL == ''
+        run: |
+          echo "::notice::The repository variable SIGI_CORE_API_HEALTH_URL is not set, so the live Core API health check is skipped. Set it to the production health URL (for example https://api.sigi.app/health) to activate it."
+
   web:
     name: web
     needs: changes
@@ -198,7 +237,7 @@ jobs:
   ci-gate:
     name: ci gate
     if: always()
-    needs: [secrets, title, changes, workspace, web]
+    needs: [secrets, title, changes, workspace, web, smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

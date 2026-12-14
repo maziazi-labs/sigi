@@ -4,61 +4,187 @@
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-## Overview
+Sigi answers one question — *is this claim, image or link true?* — and answers it the same way on every
+surface a person actually uses: in a chat, in the browser, and inside an AI assistant. One Core API
+orchestrates five Bittensor subnets, turns their answers into a single **Verdict Card**, and keeps the
+evidence behind it.
 
-Sigi verifies images, text claims, and URLs across three user surfaces backed by a single TypeScript Core API (`apps/core-api`) and five active Bittensor subnets:
+| Surface | What you do | Where it is |
+| :--- | :--- | :--- |
+| **Telegram Bot** | Forward a message or an image to `@SigiBot` in a DM, or reply to it in a group | [t.me/SigiBot](https://t.me/SigiBot) |
+| **Chrome Extension (MV3)** | Right-click a selection, an image or a link → Verdict Card in the Side Panel | [GitHub Releases](https://github.com/maziazi-labs/sigi/releases) (`sigi-extension-v*.zip`) |
+| **MCP Server** | `verify_claim`, `verify_image`, `grounded_research`, `private_verify` from Claude Desktop / Cursor | `npx -y @sigi/mcp` |
+| **Web portal** | Installation hub and the measured benchmark table (`/how-it-works`) | [sigi-web.maziazi.workers.dev](https://sigi-web.maziazi.workers.dev/) |
 
-| Subnet | Role |
-| :--- | :--- |
-| **BitMind (SN34)** | Image manipulation & synthetic media forensics |
-| **Desearch (SN22)** | Real-time X and web evidence retrieval |
-| **Trishool (SN23)** | Social engineering, phishing & scam intent detection (with local regex fallback) |
-| **Targon (SN4)** | Isolated Confidential Compute (TEE) for Private Mode text verification |
-| **Chutes (SN64)** | Evidence risk evaluation & structured Verdict Card synthesis |
+---
 
-## Monorepo Structure
+## Table of contents
 
-- `packages/shared-types/` — Shared Zod v4 schemas (`VerifyRequest`, `VerdictCard`, `ErrorCode`, `McpToolSchemas`)
-- `apps/core-api/` — Unified Hono Core API (5-subnet orchestrator, SQLite WAL cache & rate limiter, deterministic consensus guardrails, Remote MCP `/mcp`)
-- `apps/telegram-bot/` — Telegram Bot (`grammY`) for DM forward, group `@SigiVerifyBot` replies, and opt-in Auto-Guard
-- `apps/chrome-extension/` — Manifest V3 Chrome Extension (Highlight Fact-Check, right-click image/link, Side Panel + Private Mode TEE toggle)
-- `apps/mcp-server/` — `@sigi/mcp` Model Context Protocol v2 server (`stdio` via `npx`)
-- `apps/web/` — Astro installation hub deployed to Cloudflare Workers Static Assets
-- `benchmarks/` — Latency and unit-cost benchmark runner, with the measured run in `benchmarks/RESULTS.md`
+- [What it does](#what-it-does)
+- [Architecture](#architecture)
+- [The five subnets](#the-five-subnets)
+- [Install](#install)
+- [Empirical evidence](#empirical-evidence)
+- [Comparison with published prices](#comparison-with-published-prices)
+- [Security & abuse model](#security--abuse-model)
+- [CI/CD & releases](#cicd--releases)
+- [Repository layout](#repository-layout)
+- [License](#license)
 
-## Quickstart
+---
 
-```bash
-pnpm install
-cp .env.example .env
-pnpm typecheck
-pnpm test
-pnpm build
+## What it does
+
+Every surface sends the same request to the same Core API and renders the same **Verdict Card**:
+
+```jsonc
+// excerpt — the full card also carries request_id, cached, sources, headline and
+// the per-signal latency and cost
+{
+  "verdict": { "status": "SAFE", "trust_score": 80, "confidence": 1, "reasons": [ … ] },
+  "signals": [
+    { "subnet": "SN34_BITMIND",  "status": "ok",      "risk_score": 0.1, "summary": "BitMind isAI=false confidence=0.10" },
+    { "subnet": "SN22_DESEARCH", "status": "ok",      "risk_score": 0.2, "summary": "Desearch text: 1 source(s)" },
+    { "subnet": "SN23_TRISHOOL", "status": "ok",      "risk_score": 0.2, "summary": "Trishool risk=0.20" },
+    { "subnet": "SN4_TARGON",    "status": "skipped", "summary": "private mode only" },
+    { "subnet": "SN64_CHUTES",   "status": "ok",                      "summary": "Chutes evidence_risk=0.20" }
+  ],
+  "telemetry": { "total_latency_ms": 6, "estimated_cost_usd": 0.001756 }
+}
 ```
 
-## Phase 4 Benchmarks
+The `signals` array is the proof: it names **every subnet that was consulted**, its status, its risk
+score and its latency, so a verdict can be audited instead of believed.
 
-`benchmarks/run-benchmark.ts` measures Sigi instead of asserting numbers about it. It drives a real Core API over HTTP, reads every verdict, latency and cost figure back out of the response body, and writes the run to [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
+Three properties hold across all surfaces:
 
-```bash
-# Reproducible run. Starts a local Core API and points its five subnet
-# adapters at an in-process stub, so no credentials are needed.
-pnpm --filter @sigi/benchmarks run run
+- **One contract.** Telegram, the extension and the MCP server speak the same `POST /v1/verify`
+  contract to the same Core API. A fix in the orchestrator fixes all three surfaces at once.
+- **Bounded spend.** Three API tiers (`public_demo`, `internal_bot`, `judge_or_byok`), a per-client
+  hourly and daily quota, global daily caps per subnet, a circuit breaker per subnet and an emergency
+  kill-switch (`SIGI_MAINTENANCE_MODE`) that stops upstream spend within one request.
+- **Private mode.** *Mode Privat TEE* routes the request to a single Confidential Compute subnet
+  (Targon, SN4), never writes a cache row and never stores the payload.
 
-# The same suite against a deployment that has the five subnets connected.
-# The runner spreads the requests over three derived API keys and over
-# distinct client addresses, because the public_demo tier allows 10 requests
-# per hour per client IP and the judge_or_byok tier 60 per hour per key.
-CORE_API_URL=https://your-deployment.example \
-CORE_API_KEY=… \
-pnpm --filter @sigi/benchmarks run run
+## Architecture
+
+```
+                    ┌──────────────────┐      ┌──────────────────────────────────────┐
+                    │  @SigiBot        │      │  Chrome Extension (MV3)              │
+                    │  grammY          │      │  context menu → Side Panel           │
+                    └────────┬─────────┘      └───────────────┬──────────────────────┘
+                             │                                │
+                    ┌────────┴─────────┐      ┌───────────────┴──────────┐
+                    │  MCP Server      │      │  Claude Desktop / Cursor  │
+                    │  @sigi/mcp       │      │  (stdio or POST /mcp)    │
+                    │  stdio + remote  │      └───────────────┬──────────┘
+                    └────────┬─────────┘                      │
+                             └───────────────┬──────────────────┘
+                                             │  POST /v1/verify  ·  X-API-Key  ·  X-Caller-Id
+                                 ┌───────────▼────────────────────────────┐
+                                 │        Core API  (Hono + SQLite WAL)  │
+                                 │  auth · tiers · quota · cache        │
+                                 │  consensus · circuit breaker · cost  │
+                                 │  POST /mcp (Remote MCP) · /health    │
+                                 └───────────┬────────────────────────────┘
+                                             │
+              ┌───────────────┬───────────────┼───────────────┬───────────────┐
+              ▼               ▼               ▼               ▼               ▼
+        SN34 BitMind    SN22 Desearch   SN23 Trishool    SN4 Targon     SN64 Chutes
+        image forensics  web/X evidence  scam intent      confidential    evidence risk
+                       SN22 · SN23 · SN64 → consensus → Verdict Card
 ```
 
-The runner sends 50 text/URL claims, 15 unique images (inside the `BITMIND_DAILY_CAP=25` budget), 15 cache-hit replays and one Mode Privat TEE request, and reports p50/p95 latency, the verdict distribution, which subnets were called and what each call cost.
+- **`apps/core-api`** — the single source of truth. Hono on SQLite (WAL): three-tier auth, per-client
+  quota, global per-subnet daily caps, verdict cache, deterministic consensus guardrails, cost
+  accounting, the emergency kill-switch and the Remote MCP endpoint `/mcp`.
+- **`packages/shared-types`** — the shared Zod v4 schemas (`VerifyRequest`, `VerdictCard`, `ErrorCode`,
+  `McpToolSchemas`). All three surfaces validate against the same types.
+- **`apps/telegram-bot`** — grammY bot: DM forward, group replies, opt-in Auto-Guard, the verdict card
+  and its cached replay.
+- **`apps/chrome-extension`** — Manifest V3: context-menu fact-check, Side Panel verdict card, BYOK key
+  in `chrome.storage.local`, *Mode Privat TEE* toggle with a zero-storage guarantee.
+- **`apps/mcp-server`** — `@sigi/mcp`, Model Context Protocol v2, over stdio (`npx`) and over the Core
+  API's `POST /mcp`.
+- **`apps/web`** — the Astro installation hub on Cloudflare Workers.
+- **`benchmarks/`** — the runner that measures Sigi instead of asserting numbers about it.
 
-### Measured latency and cost
+## The five subnets
 
-Run of **2026-12-14**, 81 requests, no failed request. Full output: [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
+| Subnet | Role | Used for |
+| :--- | :--- | :--- |
+| **BitMind (SN34)** | Image manipulation & synthetic media forensics | image claims |
+| **Desearch (SN22)** | Real-time X and web evidence retrieval | every claim |
+| **Trishool (SN23)** | Social engineering, phishing & scam intent detection | every claim |
+| **Targon (SN4)** | Isolated Confidential Compute (TEE) | *Mode Privat TEE* only |
+| **Chutes (SN64)** | Evidence risk evaluation & Verdict Card synthesis | every claim |
+
+The orchestrator decides which subnet is asked what, in which order, and how their answers become one
+verdict. The cost of that decision is measured, not guessed — see the tables below.
+
+## Install
+
+> **Publication status.** The products are published by `.github/workflows/release-products.yml` on every
+> published GitHub Release: the extension ZIP is attached to the release and `@sigi/mcp` is pushed to
+> npm. While the npm scope and token are still being provisioned, run the MCP server from a clone
+> instead — `pnpm install && pnpm build && node apps/mcp-server/dist/index.js` — and load the extension
+> from `apps/chrome-extension/dist` after the same build (it targets `https://api.sigi.app` by
+> default; `VITE_SIGI_CORE_API_URL` overrides it at build time). The current state of both is audited
+> in [`docs/pre-submission-audit.md`](docs/pre-submission-audit.md).
+
+### 1 — Telegram Bot
+
+1. Open [t.me/SigiBot](https://t.me/SigiBot) and press **Start**.
+2. **Direct message:** forward any text, a claim or a photo of a claim to the bot.
+3. **Group:** reply to a message with `@SigiBot` — the bot answers in place with the Verdict Card. The
+   bot commands are `/start`, `/verify`, `/quota` and `/autoguard` (Auto-Guard is for group admins and
+   can be switched on with `/autoguard on`).
+4. The card names every subnet that was consulted, the trust score, the reasons and the cost.
+
+### 2 — Chrome Extension (MV3)
+
+1. Open the [releases page](https://github.com/maziazi-labs/sigi/releases) and download
+   `sigi-extension-v*.zip`.
+2. Unzip it into a folder.
+3. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and pick that folder.
+4. Select text, an image or a link → right-click → **Sigi**: the Side Panel shows the Verdict Card.
+5. Turn on **Mode Privat TEE** to route the verification through Targon (SN4) alone — the text is
+   neither cached nor stored.
+
+### 3 — MCP Server (`@sigi/mcp`)
+
+```bash
+# stdio transport (Claude Desktop / Cursor)
+npx -y @sigi/mcp
+```
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "sigi": {
+      "command": "npx",
+      "args": ["-y", "@sigi/mcp"]
+    }
+  }
+}
+```
+
+The server exposes four tools — `verify_claim`, `verify_image`, `grounded_research` and `private_verify`
+— and the same four over the Core API's Remote MCP endpoint `POST /mcp`. It reads two environment
+variables: `SIGI_CORE_API_URL` (the Core API origin, default `http://localhost:8787`) and
+`SIGI_API_KEY` (optional — without it the server falls back to the IP-rate-limited `public_demo`
+key).
+
+## Empirical evidence
+
+Nothing below is a marketing number; every figure was produced by a command in this repository.
+
+### Latency and cost — measured run of 2026-12-14
+
+81 requests against a real Core API over HTTP, every verdict, latency and cost figure read back out of
+the response body. Full output: [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
 
 | Suite | Samples | p50 (ms) | p95 (ms) | max (ms) | Cache hits |
 | :--- | ---: | ---: | ---: | ---: | ---: |
@@ -74,13 +200,50 @@ Run of **2026-12-14**, 81 requests, no failed request. Full output: [`benchmarks
 | Cache hit | none | $0.00 |
 | Mode Privat (TEE) | SN4 Targon | $1.50 |
 
-The cost figures are the ones the API charged during the run, projected per 1,000 calls, using the per-call prices in `.env.example`: Desearch $0.001, Trishool $0.0005, BitMind $0.002, Targon $0.0015, and Chutes $0.0005 per 1,000 tokens. The Chutes term assumes a 640-token verdict synthesis per call, so it is the only part of the total that moves with the length of the evidence.
+**What this run does and does not cover.** No Sigi deployment with live subnet credentials exists yet,
+so this run pointed the five adapters at local stubs that speak the same HTTP contracts as the real
+subnets. The latencies above therefore measure Sigi itself — HTTP handling, orchestration, consensus,
+the SQLite cache and the cost accounting — and **not** the round-trip time of the five Bittensor
+subnets. The call pattern and the cost per 1,000 verifications are unaffected by that substitution,
+because they are decided by the orchestrator, not by the upstream.
 
-**What this run does and does not cover.** No Sigi deployment with live subnet credentials exists yet, so this run pointed the five adapters at local stubs that speak the same HTTP contracts as the real subnets. The latencies above therefore measure Sigi itself — HTTP handling, orchestration, consensus, the SQLite cache and the cost accounting — and **not** the round-trip time of the five Bittensor subnets. The call pattern and the cost per 1,000 verifications are unaffected by that substitution, because they are decided by the orchestrator, not by the upstream. Point `CORE_API_URL` at a live deployment and re-run to add the upstream round trips.
+### Cross-product dry-run — 2026-12-14
 
-### Comparison with published Web2 prices
+The four surfaces were driven against a **running** Core API (the deployment image built from `main`),
+with a counting stub upstream, so that the upstream spend of each surface could be proven. Checklist,
+raw evidence and the honest scope statement: [`docs/e2e-dry-run.md`](docs/e2e-dry-run.md).
 
-Sigi charges per verification across several subnets, so the comparable unit is the price of one verified claim.
+| Surface | Result | Upstream calls proven by the counter |
+| :--- | :--- | :--- |
+| Telegram Bot — text / image / replay | **PASS** — card with all five signals; replay `cached: true` in **23.6 ms** | 287→290, 293→296, 296→296 (replay spends nothing) |
+| Chrome Extension — right-click text / image | **PASS** — SAFE 80/100 and SAFE 86/100 | 314→317, 317→320 |
+| Chrome Extension — Mode Privat TEE | **PASS** — only Targon ran, storage empty | 320→321 (+1) |
+| MCP Server — 4 tools, stdio and `POST /mcp` | **PASS** | +3 / +4 / +3 / +1 |
+| Web portal — hub, install buttons, benchmark table | **PASS** | — |
+
+| SLO | Budget | Measured (dry-run) | Verdict |
+| :--- | ---: | ---: | :--- |
+| Text / URL p95 | ≤ 10 s | 7.570 ms | **PASS** |
+| Image p95 | ≤ 14 s | 8.978 ms | **PASS** |
+| Cache hit | < 150 ms | 2.007 ms (23.6 ms end-to-end via the Bot) | **PASS** |
+| Per-IP hourly quota | 10 requests | request #11 → `429 QUOTA_EXCEEDED` | **PASS** |
+| Global daily cap | per subnet | `429 GLOBAL_DAILY_CAP_REACHED`, upstream counter unmoved | **PASS** |
+| Circuit breaker | 3 consecutive failures | `SN22_DESEARCH: open`, next request spends no SN22 call | **PASS** |
+
+### Kill-switch and live-pentest drills — 2026-12-14
+
+The security drill of issue #26 ran the same deployment artifact: `SIGI_MAINTENANCE_MODE=true` stopped
+every upstream call in **1.15 s** while `/health` kept answering `200`; a rotated-away key, a 429 on
+the 11th request, the TLS surface, the container binding and the secret scan of the whole history were
+all executed and recorded. The drill record is the comment thread on
+[issue #26](https://github.com/maziazi-labs/sigi/issues/26), the two defects it found are fixed in
+`SECURITY.md` and the Core API, and the release-side state is audited in
+[`docs/pre-submission-audit.md`](docs/pre-submission-audit.md).
+
+## Comparison with published prices
+
+Sigi charges per verification across several subnets, so the comparable unit is the price of one
+verified claim.
 
 | Vendor | Plan / product | Published price | Metering |
 | :--- | :--- | :--- | :--- |
@@ -91,22 +254,63 @@ Sigi charges per verification across several subnets, so the comparable unit is 
 | Hive (ex-Hive AI) | Text Moderation | $0.50 / 1,000 requests | per request |
 | Hive (ex-Hive AI) | AI Image + Deepfake Classifier | Contact sales, **no published price** | — |
 
-Sources: Reality Defender API pricing, <https://www.realitydefender.com/product/realapi> (retrieved 2026-12-14). Hive pricing, <https://deploy.com/pricing> — Hive AI rebranded to Deploy, and `thehive.ai/pricing` redirects there (retrieved 2026-12-14). Hive's archived per-minute figures are in the Wayback Machine: Audio Moderation $0.03/Minute and OCR Moderation (Video) $0.13/Minute at <https://web.archive.org/web/20250812031559/https://thehive.ai/pricing>, and Visual Moderation $3.00/1,000 Requests plus Text Moderation $0.50/1,000 Requests at <https://web.archive.org/web/20260211160526/https://thehive.ai/pricing>.
+Sources: Reality Defender API pricing, <https://www.realitydefender.com/product/realapi> (retrieved
+2026-12-14). Hive pricing, <https://deploy.com/pricing> — Hive AI rebranded to Deploy, and
+`thehive.ai/pricing` redirects there (retrieved 2026-12-14). Hive's archived per-minute figures are in
+the Wayback Machine: Audio Moderation $0.03/Minute and OCR Moderation (Video) $0.13/Minute at
+<https://web.archive.org/web/20250812031559/https://thehive.ai/pricing>, and Visual Moderation
+$3.00/1,000 Requests plus Text Moderation $0.50/1,000 Requests at
+<https://web.archive.org/web/20260211160526/https://thehive.ai/pricing>.
 
 Derived from the two tables above:
 
-- Reality Defender's Business plan works out to **$0.399 per scan** at full utilisation. A Sigi text verification costs $0.00182 and a Sigi image verification $0.00382, roughly **219× and 104× cheaper** respectively.
-- Hive's Visual Moderation is **$0.003 per request**, which is the same order of magnitude as a Sigi image verification ($0.00382) and about 1.6× more than a Sigi text verification ($0.00182). Hive meters visual moderation per frame, so a video request is not one request.
-- A like-for-like comparison against Hive's deepfake detector is **not possible from public data**: that product line is "Contact sales" with no published price, and `hive.ai` no longer resolves to a website.
+- Reality Defender's Business plan works out to **$0.399 per scan** at full utilisation. A Sigi text
+  verification costs $0.00182 and a Sigi image verification $0.00382, roughly **219× and 104× cheaper**
+  respectively.
+- Hive's Visual Moderation is **$0.003 per request**, which is the same order of magnitude as a Sigi
+  image verification ($0.00382) and about 1.6× more than a Sigi text verification ($0.00182). Hive
+  meters visual moderation per frame, so a video request is not one request.
+- A like-for-like comparison against Hive's deepfake detector is **not possible from public data**:
+  that product line is "Contact sales" with no published price, and `hive.ai` no longer resolves to a
+  website.
 
-## CI/CD & Deployment Channels
+## Security & abuse model
+
+The three tiers, the quotas, the circuit breaker, the kill-switch, the response hardening and the known
+limitations are documented in [`SECURITY.md`](SECURITY.md). The short version:
+
+- every response carries the baseline security headers (CSP, HSTS, `nosniff`, frame denial);
+- `public_demo` is keyed by client IP (10/hour, 30/day), `internal_bot` by caller id, `judge_or_byok`
+  by key hash (60/hour, 300/day);
+- the global daily caps of the metered subnets (BitMind 25, Desearch 200, Chutes 300, Targon 50 per
+  day) bound the worst case of the whole system;
+- `SIGI_MAINTENANCE_MODE=true` answers `503` on every route except `/health` and stops the upstream
+  spend within one request;
+- **known limitation:** the `judge_or_byok` tier accepts every non-empty key, so rotating a shared key
+  demotes it instead of revoking it (tracked in issue #84).
+
+## CI/CD & releases
 
 Sigi reuses the organization workflows from `maziazi-labs/ci-templates@v1.5.0`:
 
 | Workflow | Trigger | Target |
 | :--- | :--- | :--- |
-| `.github/workflows/pipeline.yml` | Push / PR to `main` | Secret scan, semantic PR title check, path-filtered workspace CI (`typecheck`, `test`, `build`), Cloudflare Workers Static Assets deploy for `apps/web` (`cd-frontend.yml`), `ci gate`, and `release-please` (`cd-versioning.yml` starting at `0.0.1`) |
-| `.github/workflows/release-products.yml` | Git tag `v*` / manual dispatch | Publishes `ghcr.io/maziazi-labs/sigi` (Core API & Telegram Bot), attaches `sigi-extension-v*.zip` to GitHub Releases, and publishes `@sigi/mcp` to npm when `NPM_TOKEN` is set |
+| `.github/workflows/pipeline.yml` | Push / PR to `main` | Secret scan (gitleaks), semantic PR title check, path-filtered workspace CI (`typecheck`, `test`, `build`, `pnpm audit --prod --audit-level=high`), the MV3 and web Playwright suites, the **live smoke test** of the deployed surfaces, the Cloudflare Workers deploy of `apps/web`, the `ci gate` and `release-please` |
+| `.github/workflows/release-products.yml` | Published GitHub Release (or manual dispatch with a tag) | Publishes `ghcr.io/maziazi-labs/sigi` (Core API & Telegram Bot), attaches `sigi-extension-v*.zip` to the GitHub Release, and publishes `@sigi/mcp` to npm when `NPM_TOKEN` is set |
+
+## Repository layout
+
+```
+packages/shared-types/   shared Zod v4 schemas (VerifyRequest, VerdictCard, ErrorCode, McpToolSchemas)
+apps/core-api/           Hono Core API — 5-subnet orchestrator, SQLite WAL cache & rate limiter,
+                         deterministic consensus guardrails, Remote MCP /mcp
+apps/telegram-bot/       grammY Telegram Bot — DM forward, group replies, opt-in Auto-Guard
+apps/chrome-extension/   Manifest V3 — right-click fact-check, Side Panel, Mode Privat TEE
+apps/mcp-server/         @sigi/mcp — Model Context Protocol v2 (stdio + remote)
+apps/web/                Astro installation hub on Cloudflare Workers
+benchmarks/              latency & unit-cost runner, with the measured run in benchmarks/RESULTS.md
+docs/                    e2e-dry-run.md, pre-submission-audit.md, demo-video-rundown.md, pitch-deck.md
+```
 
 ## License
 
