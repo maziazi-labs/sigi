@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { VerdictCard as VerdictCardData } from "@sigi/shared-types";
 import { SigiApiError, verify, type ClientErrorCode } from "../lib/api.js";
-import {
-  BYOK_STORAGE_KEY,
-  PENDING_STORAGE_KEY,
-  PRIVATE_MODE_QUERY_MESSAGE,
-} from "../lib/constants.js";
+import { BYOK_STORAGE_KEY, PENDING_STORAGE_KEY } from "../lib/constants.js";
 import { validateVerifyInput, MAX_TEXT_LENGTH } from "../lib/request.js";
+import {
+  answerPrivateModeQuery,
+  createPrivateModeToggle,
+  isPrivateModeQuery,
+  resolvePanelTabId,
+} from "../lib/privateMode.js";
 import type { PendingVerification, VerifyInput } from "../lib/types.js";
 import { formatRetryAfter, isStalePending } from "../lib/verdict.js";
 import { VerdictCard } from "./VerdictCard.js";
@@ -70,41 +72,47 @@ export function App() {
   const requestSequence = useRef(0);
   const lastInput = useRef<VerifyInput | null>(null);
   const lastConsumedPending = useRef(0);
-  const privateModeRef = useRef(false);
-
-  // Keep the ref in sync so the async verification path reads the toggle value
-  // that was active when the request started, without re-creating callbacks.
-  useEffect(() => {
-    privateModeRef.current = privateModeTee;
-  }, [privateModeTee]);
+  // The toggle is written synchronously, so a right-click in the same tick as
+  // enabling private mode is answered with the new state instead of the
+  // previous one. It stays in memory only: nothing is persisted to storage.
+  const privateModeToggle = useRef(createPrivateModeToggle()).current;
 
   // The service worker asks this panel whether Mode Privat TEE is on before it
   // stages a context-menu payload. The toggle lives in React state only, so the
   // panel answers from its own state and nothing is mirrored into storage.
+  //
+  // The query carries the tab the worker is asking about. Every open panel
+  // listens, and the first response wins, so a panel that belongs to another
+  // tab stays silent: it must not answer for a tab it does not own.
   useEffect(() => {
     const listener = (
       message: unknown,
       _sender: chrome.runtime.MessageSender,
       sendResponse: (response: unknown) => void
     ): boolean => {
-      if (
-        typeof message === "object" &&
-        message !== null &&
-        (message as { type?: unknown }).type === PRIVATE_MODE_QUERY_MESSAGE
-      ) {
-        sendResponse({ privateModeActive: privateModeRef.current });
-        return true;
-      }
-      return false;
+      if (!isPrivateModeQuery(message)) return false;
+
+      void resolvePanelTabId().then((tabId) => {
+        // Another tab's panel: stay silent so the worker cannot mistake this
+        // answer for the one it asked for.
+        const answer = answerPrivateModeQuery(
+          message,
+          tabId,
+          privateModeToggle.read()
+        );
+        if (!answer) return;
+        sendResponse(answer);
+      });
+      return true;
     };
 
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener(listener);
-  }, []);
+  }, [privateModeToggle]);
 
   const runVerification = useCallback(async (input: VerifyInput) => {
     const sequence = ++requestSequence.current;
-    const privateModeTee = privateModeRef.current;
+    const privateModeTee = privateModeToggle.read();
     lastInput.current = input;
     setPhase("loading");
     setError(null);
@@ -139,7 +147,7 @@ export function App() {
       // chrome.storage.session by the service worker, so it can never be part
       // of a Private Mode TEE request (which must leave zero storage trace).
       // The panel discards it and asks the user to paste the text instead.
-      if (privateModeRef.current) {
+      if (privateModeToggle.read()) {
         setPrivateModeNotice(
           "Private Mode ignores context-menu payloads because they are staged in browser storage. Paste the text to verify it privately."
         );
@@ -261,6 +269,10 @@ export function App() {
             checked={privateModeTee}
             onChange={(event) => {
               const next = event.target.checked;
+              // Write the memory-only toggle synchronously: a right-click in the
+              // same tick as enabling private mode must be answered with the new
+              // state, not the one from the previous render.
+              privateModeToggle.write(next);
               setPrivateModeTee(next);
               setPrivateModeNotice(null);
               if (next) {
@@ -426,7 +438,7 @@ export function App() {
                 className="secondary"
                 onClick={() => {
                   setPrivateModeTee(false);
-                  privateModeRef.current = false;
+                  privateModeToggle.write(false);
                   void runVerification(lastInput.current as VerifyInput);
                 }}
               >
