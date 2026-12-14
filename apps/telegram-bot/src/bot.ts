@@ -594,14 +594,22 @@ export async function handleAutoguardCommandMessage(
     return;
   }
 
-  const outcome = await handleAutoguardCommand({
-    chatId: String(ctx.chat.id),
-    userId: String(ctx.from?.id ?? ""),
-    command,
-    chatType: ctx.chat.type as "group" | "supergroup" | "private",
-    telegram: { getChatMember: deps.getChatMember },
-    api: deps.api,
-  });
+  let outcome: Awaited<ReturnType<typeof handleAutoguardCommand>>;
+  try {
+    outcome = await handleAutoguardCommand({
+      chatId: String(ctx.chat.id),
+      userId: String(ctx.from?.id ?? ""),
+      command,
+      chatType: ctx.chat.type as "group" | "supergroup" | "private",
+      telegram: { getChatMember: deps.getChatMember },
+      api: deps.api,
+    });
+  } catch {
+    await ctx.reply.send(
+      "I could not check the admin rights of this group. Please try again in a moment."
+    );
+    return;
+  }
 
   await ctx.reply.send(outcome.reply);
 }
@@ -748,13 +756,20 @@ async function runAutoguard(
   }
   if (!built.ok) return;
 
-  const outcome = await runAutoguardScan({
-    chatId,
-    authorId,
-    content: built.content,
-    api,
-    scan: deps.scanner,
-  });
+  // The group only hears about a `DANGER` verdict, so a failure of the
+  // Core API stays silent instead of posting an error into the chat.
+  let outcome: Awaited<ReturnType<typeof runAutoguardScan>>;
+  try {
+    outcome = await runAutoguardScan({
+      chatId,
+      authorId,
+      content: built.content,
+      api,
+      scan: deps.scanner,
+    });
+  } catch {
+    return;
+  }
 
   if (outcome.action === "scanned" && outcome.alert) {
     await ctx.reply.send(outcome.alert, {

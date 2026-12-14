@@ -845,6 +845,46 @@ describe("message handlers (issue #7)", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("answers when the admin check of /autoguard fails", async () => {
+    const reply = fakeReply();
+    const deps = depsFor({
+      getChatMember: async () => {
+        throw new Error("400 Bad Request: chat not found");
+      },
+    });
+
+    await handleAutoguardCommandMessage(
+      deps,
+      contextOf({ message_id: 98, text: "/autoguard on" }, reply, "supergroup"),
+      "on"
+    );
+
+    expect(reply.replies[0].text).toContain("could not");
+  });
+
+  it("stays silent in a group when the Core API is down", async () => {
+    const reply = fakeReply();
+    const deps = depsFor({
+      api: fakeAutoguardApi({
+        async getGroupState() {
+          throw new Error("ECONNREFUSED 127.0.0.1:8787");
+        },
+      }),
+    });
+
+    await expect(
+      handleIncomingMessage(
+        deps,
+        contextOf(
+          { message_id: 99, text: "https://example.com/x" },
+          reply,
+          "supergroup"
+        )
+      )
+    ).resolves.toBeUndefined();
+    expect(reply.replies).toHaveLength(0);
+  });
+
   it("reads the group state once per Auto-Guard pass", async () => {
     let stateCalls = 0;
     const reply = fakeReply();
