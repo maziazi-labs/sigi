@@ -82,6 +82,7 @@ interface RecordedCall {
   path: string;
   apiKey: string | undefined;
   body: {
+    surface: string;
     content_type: string;
     options: { private_mode_tee: boolean; language: string };
     payload: Record<string, unknown>;
@@ -216,7 +217,9 @@ describe("stdio MCP client (spawns the built dist/index.js)", () => {
       arguments: { query: "who invented the telescope" },
     });
     expect(api.calls).toHaveLength(1);
+    expect(api.calls[0]?.path).toBe("/v1/verify");
     expect(api.calls[0]?.apiKey).toBe("e2e-api-key");
+    expect(api.calls[0]?.body.surface).toBe("mcp_server");
     expect(api.calls[0]?.body.content_type).toBe("text");
   }, 30_000);
 
