@@ -121,17 +121,38 @@ export interface ImagePayload {
 
 export type ImagePayloadDecision =
   | { ok: true; payload: ImagePayload }
-  | { ok: false; reason: "too_large"; message: string };
+  | { ok: false; reason: "too_large" | "unsupported"; message: string };
+
+/** MIME types the Core API accepts for an image verification (SPEC 3.2.1). */
+export const SUPPORTED_IMAGE_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
+
+export function isSupportedImageMimeType(mime: string): mime is ImageMimeType {
+  return (SUPPORTED_IMAGE_MIME_TYPES as readonly string[]).includes(
+    mime.toLowerCase()
+  );
+}
 
 /**
  * Prepares downloaded bytes for the Core API. Images larger than the inline
  * base64 budget are refused, so the Bot never sends a payload the Core API
- * would reject with `413 MEDIA_TOO_LARGE`.
+ * would reject with `413 MEDIA_TOO_LARGE`, and a MIME type the Core API does
+ * not accept is refused for the same reason.
  */
 export function buildImagePayload(
   bytes: Uint8Array,
-  mimeType: ImageMimeType
+  mimeType: string
 ): ImagePayloadDecision {
+  if (!isSupportedImageMimeType(mimeType)) {
+    return {
+      ok: false,
+      reason: "unsupported",
+      message: MEDIA_MESSAGES.unsupported,
+    };
+  }
   if (bytes.byteLength > MAX_INLINE_IMAGE_BYTES) {
     return {
       ok: false,
@@ -145,7 +166,7 @@ export function buildImagePayload(
   return {
     ok: true,
     payload: {
-      mime_type: mimeType,
+      mime_type: mimeType.toLowerCase() as ImageMimeType,
       media_base64: Buffer.from(bytes).toString("base64"),
     },
   };

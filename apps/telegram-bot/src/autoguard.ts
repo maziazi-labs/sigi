@@ -38,6 +38,9 @@ const MIN_TEXT_LENGTH = 3;
 /** Longest text the Core API accepts for a text verification. */
 const MAX_TEXT_LENGTH = 4000;
 
+/** Longest URL the Core API accepts for a URL verification. */
+const MAX_URL_LENGTH = 2048;
+
 const URL_PATTERN = /\bhttps?:\/\/\S+/i;
 
 /** Telegram chat member statuses that may change the Auto-Guard state. */
@@ -96,6 +99,18 @@ export interface EscalationDecision {
 }
 
 /**
+ * True when the content can be handed to the Core API at all: an image, a
+ * link or a text long enough for a text verification. Anything shorter is
+ * not worth an escalation.
+ */
+export function isScannable(content: AutoguardContent): boolean {
+  if (content.image) return true;
+  const text = (content.text ?? "").trim();
+  if (text.length >= MIN_TEXT_LENGTH) return true;
+  return (content.url ?? "").trim().length >= MIN_TEXT_LENGTH;
+}
+
+/**
  * Decides whether a message is worth a subnet call. The local check is
  * free, so it runs first and never consumes the daily escalation budget.
  */
@@ -131,7 +146,7 @@ export function decideEscalation(content: AutoguardContent): EscalationDecision 
       reason: "risk",
     };
   }
-  if (text.trim().length < MIN_TEXT_LENGTH) {
+  if (!isScannable(content)) {
     return {
       escalate: false,
       riskScore: local.riskScore,
@@ -394,17 +409,22 @@ function buildVerifyRequest(content: AutoguardContent): Record<string, unknown> 
       },
     };
   }
-  if (content.url) {
+  // A link longer than the Core API accepts is sent as plain text, so the
+  // scam guard still sees it instead of the request being rejected.
+  const url = content.url;
+  if (url && url.length <= MAX_URL_LENGTH) {
     return {
       ...base,
       content_type: "url",
-      payload: { url: content.url, ...(text ? { text } : {}) },
+      payload: { url, ...(text ? { text } : {}) },
     };
   }
   return {
     ...base,
     content_type: "text",
-    payload: { text: (text ?? "").slice(0, MAX_TEXT_LENGTH) },
+    payload: {
+      text: (text ?? url ?? "").slice(0, MAX_TEXT_LENGTH),
+    },
   };
 }
 

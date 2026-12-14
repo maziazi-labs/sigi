@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  createAutoguardApi,
+  createCoreApiScanner,
   decideEscalation,
   handleAutoguardCommand,
   parseAutoguardCommand,
@@ -305,5 +307,148 @@ describe("Auto-Guard scan (issue #17)", () => {
 
     expect(outcome.action).toBe("quota_exhausted");
     expect(counter.calls).toBe(0);
+  });
+});
+
+describe("Core API client (issue #17)", () => {
+  function verdictCard(status: "SAFE" | "DANGER"): Record<string, unknown> {
+    const signal = (subnet: string) => ({
+      subnet,
+      status: "ok",
+      risk_score: 0.9,
+      latency_ms: 10,
+      cost_usd: 0.001,
+      summary: "signal",
+    });
+    return {
+      schema_version: "2.1.0",
+      request_id: "11111111-2222-4333-8444-555555555555",
+      content_hash: null,
+      cached: false,
+      private_mode_used: false,
+      verdict: {
+        status,
+        trust_score: 10,
+        confidence: 0.9,
+        overrides_triggered: [],
+        headline: "Possible wallet drainer",
+        reasons: ["seed phrase request", "urgent wallet connect", "unknown sender"],
+      },
+      sources: [],
+      signals: [
+        signal("SN34_BITMIND"),
+        signal("SN22_DESEARCH"),
+        signal("SN23_TRISHOOL"),
+        signal("SN4_TARGON"),
+        signal("SN64_CHUTES"),
+      ],
+      telemetry: { total_latency_ms: 50, estimated_cost_usd: 0.005 },
+    };
+  }
+
+  function recordingFetch(status: "SAFE" | "DANGER" = "DANGER"): {
+    fetchImpl: typeof fetch;
+    calls: Array<{
+      url: string;
+      method: string;
+      headers: Headers;
+      body: Record<string, unknown>;
+    }>;
+  } {
+    const calls: Array<{
+      url: string;
+      method: string;
+      headers: Headers;
+      body: Record<string, unknown>;
+    }> = [];
+
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      calls.push({
+        url,
+        method: init.method ?? "",
+        headers: new Headers(init.headers),
+        body: JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>,
+      });
+
+      const body = url.endsWith("/v1/verify")
+        ? verdictCard(status)
+        : url.endsWith("/scans")
+          ? { allowed: true, scan_count: 1, remaining: 14 }
+          : {
+              chat_id: "-1001234567890",
+              enabled: true,
+              enabled_by_user_id: "111",
+              window_date: "2026-12-14",
+              scan_count: 0,
+            };
+
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    return { fetchImpl, calls };
+  }
+
+  it("sends a URL verification with the internal bot credentials", async () => {
+    const { fetchImpl, calls } = recordingFetch();
+    const scanner = createCoreApiScanner({
+      baseUrl: "http://core-api:8787",
+      apiKey: "internal-bot-key",
+      fetchImpl,
+    });
+
+    const verdict = await scanner(
+      { url: "https://example.com/claim", text: "check this" },
+      "222"
+    );
+
+    expect(verdict.status).toBe("DANGER");
+    expect(calls).toHaveLength(1);
+    const call = calls[0];
+    expect(call.url).toBe("http://core-api:8787/v1/verify");
+    expect(call.method).toBe("POST");
+    expect(call.headers.get("x-api-key")).toBe("internal-bot-key");
+    expect(call.headers.get("x-caller-id")).toBe("tg:222");
+    expect(call.body.content_type).toBe("url");
+    expect(call.body.surface).toBe("telegram");
+    const payload = call.body.payload as Record<string, unknown>;
+    expect(payload.url).toBe("https://example.com/claim");
+  });
+
+  it("sends a link that is too long as text instead of failing", async () => {
+    const { fetchImpl, calls } = recordingFetch();
+    const scanner = createCoreApiScanner({
+      baseUrl: "http://core-api:8787",
+      apiKey: "internal-bot-key",
+      fetchImpl,
+    });
+
+    const longUrl = `https://example.com/${"a".repeat(3000)}`;
+    await scanner({ url: longUrl, text: longUrl }, "222");
+
+    const call = calls[0];
+    expect(call.body.content_type).toBe("text");
+    const payload = call.body.payload as Record<string, unknown>;
+    expect(String(payload.text)).toContain("https://example.com/");
+    expect(String(payload.text).length).toBeLessThanOrEqual(4000);
+  });
+
+  it("reads and writes the group state through the Core API", async () => {
+    const { fetchImpl, calls } = recordingFetch();
+    const api = createAutoguardApi({
+      baseUrl: "http://core-api:8787",
+      apiKey: "internal-bot-key",
+      fetchImpl,
+    });
+
+    await api.setGroupState("-1001234567890", true, "111", "111");
+    await api.getGroupState("-1001234567890", "111");
+    await api.consumeScan("-1001234567890", "111");
+
+    expect(calls.map((call) => call.method)).toEqual(["PUT", "GET", "POST"]);
+    expect(calls[0].url).toContain("/v1/autoguard/groups/-1001234567890");
+    expect(calls[2].url).toContain("/v1/autoguard/groups/-1001234567890/scans");
   });
 });

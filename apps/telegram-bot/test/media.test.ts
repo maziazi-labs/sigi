@@ -140,3 +140,25 @@ describe("media gate (issue #17)", () => {
     expect(decision.reason).toBe("too_large");
   });
 });
+
+describe("image payload (issue #17)", () => {
+  it("refuses a MIME type the Core API does not accept", () => {
+    const decision = buildImagePayload(
+      new Uint8Array(16),
+      "image/heic"
+    );
+
+    expect(decision.ok).toBe(false);
+    if (decision.ok) throw new Error("expected a rejection");
+    expect(decision.reason).toBe("unsupported");
+  });
+
+  it("accepts the MIME types the Core API allows", () => {
+    for (const mime of ["image/jpeg", "image/png", "image/webp"]) {
+      const decision = buildImagePayload(new Uint8Array(16), mime);
+      expect(decision.ok).toBe(true);
+      if (!decision.ok) throw new Error("expected a payload");
+      expect(decision.payload.mime_type).toBe(mime);
+    }
+  });
+});
