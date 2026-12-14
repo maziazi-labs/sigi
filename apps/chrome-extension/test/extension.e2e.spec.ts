@@ -323,6 +323,105 @@ test.describe("Sigi Chrome Extension (MV3)", () => {
     await expect(panel.locator(".score__value")).toHaveText("—");
   });
 
+  test("answers the private-mode query for its own tab only", async () => {
+    // The service worker asks the panel before it stages a context-menu
+    // payload. The panel may only answer for the tab it serves.
+    await panel.bringToFront();
+
+    const scope = await panel.evaluate(async () => {
+      const current = await chrome.windows.getCurrent();
+      const tabs = await chrome.tabs.query({
+        active: true,
+        windowId: current?.id,
+      });
+      return { windowId: current?.id ?? -1, tabId: tabs[0]?.id ?? -1 };
+    });
+
+    const worker = context.serviceWorkers()[0];
+
+    // The question has to come from the service worker, and the answer is
+    // collected there: an extension page never receives the messages it sends
+    // itself.
+    const ask = async (targetTabId: number) =>
+      worker.evaluate(
+        async ({ windowId, tabId }) => {
+          const seen: unknown[] = [];
+          const listener = (message: unknown) => seen.push(message);
+          chrome.runtime.onMessage.addListener(listener);
+
+          await chrome.runtime.sendMessage({
+            type: "sigi:private-mode-query",
+            requestId: `e2e-${tabId}`,
+            tabId,
+            windowId,
+          });
+
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+          chrome.runtime.onMessage.removeListener(listener);
+
+          return (
+            seen.find(
+              (message) =>
+                (message as { type?: unknown }).type ===
+                "sigi:private-mode-answer"
+            ) ?? null
+          );
+        },
+        { windowId: scope.windowId, tabId: targetTabId }
+      );
+
+    expect(await ask(scope.tabId)).toMatchObject({ privateModeActive: false });
+
+    // A query about another tab stays unanswered: the panel must not let its
+    // toggle speak for a tab it does not serve.
+    expect(await ask(scope.tabId + 1000)).toBeNull();
+  });
+
+  test("answers the private-mode query with the toggle of the current tick", async () => {
+    await panel.locator(".tee input[type=checkbox]").check();
+    await panel.bringToFront();
+
+    const scope = await panel.evaluate(async () => {
+      const current = await chrome.windows.getCurrent();
+      const tabs = await chrome.tabs.query({
+        active: true,
+        windowId: current?.id,
+      });
+      return { windowId: current?.id ?? -1, tabId: tabs[0]?.id ?? -1 };
+    });
+
+    const worker = context.serviceWorkers()[0];
+
+    const answer = await worker.evaluate(
+      async ({ windowId, tabId }) => {
+        const seen: unknown[] = [];
+        const listener = (message: unknown) => seen.push(message);
+        chrome.runtime.onMessage.addListener(listener);
+
+        await chrome.runtime.sendMessage({
+          type: "sigi:private-mode-query",
+          requestId: "e2e-private",
+          tabId,
+          windowId,
+        });
+
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        chrome.runtime.onMessage.removeListener(listener);
+
+        return (
+          seen.find(
+            (message) =>
+              (message as { type?: unknown }).type ===
+              "sigi:private-mode-answer"
+          ) ?? null
+        );
+      },
+      scope
+    );
+
+    expect(answer).toMatchObject({ privateModeActive: true });
+  });
+
   test("ships a ZIP artifact with a valid MV3 manifest", () => {
     const manifest = JSON.parse(
       readFileSync(join(DIST_DIR, "manifest.json"), "utf8")
