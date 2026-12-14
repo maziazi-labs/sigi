@@ -57,6 +57,12 @@ const MAX_TEXT_LENGTH = 4000;
 const MAX_URL_LENGTH = 2048;
 
 /**
+ * How long the Bot waits for the Core API. A request that hangs would leave
+ * the user waiting for a verdict that never comes, so it is given up on.
+ */
+export const CORE_API_TIMEOUT_MS = 30_000;
+
+/**
  * Longest inline query of the "Share verdict" button. The headline comes
  * from the Core API and is not bounded by the contract, so the query is
  * cut to keep the button valid.
@@ -64,6 +70,19 @@ const MAX_URL_LENGTH = 2048;
 const MAX_SHARE_QUERY_LENGTH = 64;
 
 const URL_PATTERN = /\bhttps?:\/\/\S+/i;
+
+/**
+ * The commands the Bot answers itself. A message that starts with one of
+ * them is a command, not a claim, so it is never verified.
+ */
+const BOT_COMMANDS = ["/start", "/verify", "/quota", "/autoguard"];
+
+/**
+ * Characters a switch-inline query may carry. The headline comes from the
+ * Core API and is not bounded by the contract, so it is reduced to this
+ * alphabet before it becomes an inline query.
+ */
+const SWITCH_INLINE_ALLOWED = /[^A-Za-z0-9_-]+/g;
 
 const STATUS_ICONS: Record<VerdictStatus, string> = {
   SAFE: "🟢",
@@ -104,6 +123,7 @@ async function coreApiRequest(
   const response = await fetchImpl(`${base}${path}`, {
     method: init.method,
     headers,
+    signal: AbortSignal.timeout(CORE_API_TIMEOUT_MS),
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
 
@@ -126,7 +146,9 @@ export function buildVerifyRequest(
   const base = {
     request_id: randomUUID(),
     surface: "telegram",
-    options: { private_mode_tee: false, language: "id" },
+    // The copy of the Bot is English, so the verdict is asked for in
+    // English too.
+    options: { private_mode_tee: false, language: "en" },
   };
   const text = content.text?.slice(0, MAX_TEXT_LENGTH);
 
@@ -220,13 +242,22 @@ export function renderVerdictCard(card: VerdictCard): {
   }
   keyboard.switchInline(
     "Share verdict",
-    `${card.verdict.status}: ${card.verdict.headline}`.slice(
-      0,
-      MAX_SHARE_QUERY_LENGTH
-    )
+    buildShareQuery(card.verdict.status, card.verdict.headline)
   );
 
   return { text: lines.join("\n"), keyboard };
+}
+
+/**
+ * Builds the inline query of the "Share verdict" button.
+ *
+ * The headline comes from the Core API and is not bounded by the contract,
+ * so the query is reduced to the characters a switch-inline query may
+ * carry and then cut to 64 characters.
+ */
+export function buildShareQuery(status: VerdictStatus, headline: string): string {
+  const cleaned = `${status}: ${headline}`.replace(SWITCH_INLINE_ALLOWED, "_");
+  return cleaned.slice(0, MAX_SHARE_QUERY_LENGTH);
 }
 
 /** Renders the personal quota of the caller. */
@@ -256,6 +287,13 @@ export class StatusEditThrottle {
   private readonly lastEditAt = new Map<string, number>();
   private readonly editCounts = new Map<string, number>();
 
+  /**
+   * How many verifications are remembered. The Bot runs for months, so the
+   * counters of the finished verifications are dropped instead of piling
+   * up for the lifetime of the process.
+   */
+  private static readonly MAX_TRACKED_VERIFICATIONS = 1000;
+
   constructor(
     private readonly minIntervalMs: number = MIN_EDIT_INTERVAL_MS,
     private readonly maxEdits: number = MAX_EDITS_PER_VERIFICATION
@@ -279,7 +317,19 @@ export class StatusEditThrottle {
     }
     this.lastEditAt.set(scope.chatId, now);
     this.editCounts.set(scope.verificationId, count + 1);
+    this.forgetOldVerifications();
     return true;
+  }
+
+  /** Drops the counters of the verifications that were forgotten first. */
+  private forgetOldVerifications(): void {
+    while (
+      this.editCounts.size > StatusEditThrottle.MAX_TRACKED_VERIFICATIONS
+    ) {
+      const oldest = this.editCounts.keys().next();
+      if (oldest.done) return;
+      this.editCounts.delete(oldest.value);
+    }
   }
 }
 
@@ -508,10 +558,16 @@ export async function verifyAndReply(
     verificationId: String(status.message_id),
   };
   if (deps.throttle.allow(scope, deps.now())) {
-    await ctx.reply.editMessageText(ctx.chat.id, status.message_id, rendered.text, {
-      reply_markup: rendered.keyboard,
-    });
-    return;
+    try {
+      await ctx.reply.editMessageText(ctx.chat.id, status.message_id, rendered.text, {
+        reply_markup: rendered.keyboard,
+      });
+      return;
+    } catch {
+      // The status message cannot be edited (it was deleted, or Telegram
+      // refused the edit), so the verdict is sent as a new message instead
+      // of being lost.
+    }
   }
   await ctx.reply.send(rendered.text, {
     reply_parameters: { message_id: ctx.message.message_id },
@@ -594,11 +650,18 @@ export async function handleAutoguardCommandMessage(
     return;
   }
 
+  const userId = ctx.from?.id;
+  if (userId === undefined) {
+    // A channel post has no sender, so nobody can be an admin of it.
+    await ctx.reply.send(AUTOGUARD_MESSAGES.not_admin);
+    return;
+  }
+
   let outcome: Awaited<ReturnType<typeof handleAutoguardCommand>>;
   try {
     outcome = await handleAutoguardCommand({
       chatId: String(ctx.chat.id),
-      userId: String(ctx.from?.id ?? ""),
+      userId: String(userId),
       command,
       chatType: ctx.chat.type as "group" | "supergroup" | "private",
       telegram: { getChatMember: deps.getChatMember },
@@ -614,9 +677,41 @@ export async function handleAutoguardCommandMessage(
   await ctx.reply.send(outcome.reply);
 }
 
+/**
+ * Picks the username the Bot answers to.
+ *
+ * The username Telegram reports wins over the configured one, so a mention
+ * is detected even when the environment variable is missing or outdated.
+ */
+export function resolveBotUsername(
+  reported: string | undefined,
+  configured: string
+): string {
+  return (reported ?? configured).toLowerCase();
+}
+
+/**
+ * Escapes the characters of a Telegram username, so it can be used in a
+ * regular expression as it is.
+ */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * The pattern that matches a mention of the Bot.
+ *
+ * The username must not be part of a longer word (`@sigibot` is not
+ * `@sigibot_helper`) and must not be preceded by a word character, so an
+ * e-mail address does not address the Bot.
+ */
+function mentionPattern(username: string): RegExp {
+  return new RegExp(`(?<![\\w@])@${escapeRegExp(username)}(?![\\w])`, "gi");
+}
+
 function mentionsBot(message: SigiMessage, username: string): boolean {
-  const text = `${message.text ?? ""} ${message.caption ?? ""}`.toLowerCase();
-  return text.includes(`@${username.toLowerCase()}`);
+  const text = `${message.text ?? ""} ${message.caption ?? ""}`;
+  return mentionPattern(username).test(text);
 }
 
 /**
@@ -624,7 +719,7 @@ function mentionsBot(message: SigiMessage, username: string): boolean {
  * checked on their own.
  */
 function stripMention(text: string, username: string): string {
-  return text.replace(new RegExp(`@${username}`, "gi"), "").trim();
+  return text.replace(mentionPattern(username), "").trim();
 }
 
 function isReplyToBot(message: SigiMessage, username: string): boolean {
@@ -666,6 +761,19 @@ export function resolveAddressedTarget(
 }
 
 /**
+ * True when the message is one of the Bot's own commands.
+ *
+ * A message that merely starts with a slash is not a command of the Bot —
+ * a scam in a group often reads like one — so only the commands the Bot
+ * answers are skipped.
+ */
+export function isBotCommand(text: string): boolean {
+  const first = text.trim().split(/\s+/)[0] ?? "";
+  const command = first.split("@")[0].toLowerCase();
+  return BOT_COMMANDS.includes(command);
+}
+
+/**
  * The message flow: a direct message is always verified, a group message is
  * verified when the Bot is mentioned or replied to, and otherwise it goes
  * through Auto-Guard.
@@ -678,9 +786,13 @@ export async function handleIncomingMessage(
   if (!message || ctx.from?.is_bot) return;
 
   const rawText = message.text ?? message.caption ?? "";
-  if (rawText.trim().startsWith("/")) return;
-
   const isGroup = ctx.chat.type === "group" || ctx.chat.type === "supergroup";
+  // In a direct message a leading slash means the user typed a command, so
+  // it is not a claim. In a group a scam often reads like a command, so
+  // only the commands the Bot answers itself are skipped and the rest goes
+  // through Auto-Guard.
+  if (isGroup ? isBotCommand(rawText) : rawText.trim().startsWith("/")) return;
+
   const addressed =
     mentionsBot(message, deps.botUsername) ||
     isReplyToBot(message, deps.botUsername);
@@ -796,6 +908,17 @@ export function createBot(botToken: string, options: SigiBotOptions = {}) {
     fetchImpl: options.fetchImpl,
   };
   const username = (options.botUsername ?? botUsername).toLowerCase();
+  // The username Telegram reports wins over the configured one, so a
+  // mention is detected even when the environment variable is missing or
+  // outdated. The lookup happens once and is then reused.
+  let reportedUsername: Promise<string> | undefined;
+  const resolveUsername = (): Promise<string> => {
+    reportedUsername ??= bot.api
+      .getMe()
+      .then((me) => resolveBotUsername(me.username, username))
+      .catch(() => username);
+    return reportedUsername;
+  };
   const deps: SigiHandlerDeps = {
     core,
     api: createAutoguardApi(core),
@@ -875,16 +998,43 @@ export function createBot(botToken: string, options: SigiBotOptions = {}) {
 
   bot.on("message", async (ctx) => {
     if (!ctx.message) return;
-    await handleIncomingMessage(deps, {
-      ...contextOf(ctx),
-      message: ctx.message as SigiMessage,
-    });
+    await handleIncomingMessage(
+      {
+        ...deps,
+        botUsername: await resolveUsername(),
+      },
+      {
+        ...contextOf(ctx),
+        message: ctx.message as SigiMessage,
+      }
+    );
+  });
+
+  // A handler that throws must not take the Bot down: grammY's default
+  // error handler stops the polling and rethrows, which would end the
+  // process on the first Telegram hiccup.
+  bot.catch((error) => {
+    logBotError(error);
   });
 
   return bot;
 }
 
+/**
+ * Reports a Bot error without rethrowing it.
+ *
+ * The error handler of the Bot is the last line of defence: it keeps the
+ * polling alive, so it must not throw itself.
+ */
+export function logBotError(error: unknown): void {
+  console.error("SigiBot error:", error);
+}
+
 if (token && process.env.NODE_ENV !== "test") {
   const bot = createBot(token);
-  bot.start();
+  // The polling must not reject into the process: a network error would
+  // otherwise end the Bot for good.
+  void bot.start().catch((error: unknown) => {
+    console.error("SigiBot polling stopped:", error);
+  });
 }

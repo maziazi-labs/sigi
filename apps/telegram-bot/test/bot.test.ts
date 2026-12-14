@@ -1,15 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   StatusEditThrottle,
+  buildShareQuery,
   buildVerifyRequest,
   fetchQuotaWithCoreApi,
   handleAutoguardCommandMessage,
   handleIncomingMessage,
   handleQuotaCommand,
   handleVerifyCommand,
+  isBotCommand,
+  logBotError,
   renderQuota,
   renderVerdictCard,
+  resolveBotUsername,
   resolveTarget,
   verifyWithCoreApi,
   type CoreApiClientOptions,
@@ -108,6 +112,7 @@ interface FetchCall {
   method: string;
   headers: Headers;
   body?: string;
+  signal?: AbortSignal | null;
 }
 
 function fakeFetch(
@@ -120,6 +125,7 @@ function fakeFetch(
       method: init.method ?? "GET",
       headers: new Headers(init.headers as HeadersInit),
       body: typeof init.body === "string" ? init.body : undefined,
+      signal: init.signal ?? null,
     };
     calls.push(call);
     const result = handler(call);
@@ -294,6 +300,18 @@ describe("Core API client (issue #7)", () => {
     const request = buildVerifyRequest({ url: `https://example.com/${"a".repeat(3000)}` });
 
     expect(request.content_type).toBe("text");
+  });
+
+  it("gives up on a Core API request that hangs", async () => {
+    const { fetchImpl, calls } = fakeFetch(() => ({ body: VERDICT_CARD }));
+
+    await verifyWithCoreApi(
+      { baseUrl: "http://core.test", apiKey: API_KEY, fetchImpl },
+      String(USER_ID),
+      { text: "hello there" }
+    );
+
+    expect(calls[0].signal).toBeInstanceOf(AbortSignal);
   });
 });
 
@@ -941,5 +959,160 @@ describe("message handlers (issue #7)", () => {
 
     expect(reply.edits).toHaveLength(1);
     expect(reply.replies).toHaveLength(3);
+  });
+
+  it("sends the verdict as a new message when the in-place edit fails", async () => {
+    const { fetchImpl } = fakeFetch(() => ({ body: VERDICT_CARD }));
+    const reply = fakeReply();
+    reply.editMessageText = async () => {
+      throw new Error("message is not modified");
+    };
+    const deps = depsFor({
+      core: { baseUrl: "http://core.test", apiKey: API_KEY, fetchImpl },
+      now: () => 0,
+    });
+
+    await handleIncomingMessage(
+      deps,
+      contextOf({ message_id: 84, text: "a claim to verify" }, reply)
+    );
+
+    expect(reply.edits).toHaveLength(0);
+    expect(reply.replies.at(-1)?.text).toContain("🔴 Sigi verdict");
+  });
+
+  it("scans a group message that only looks like a command", async () => {
+    const scanned: string[] = [];
+    const reply = fakeReply();
+    const deps = depsFor({
+      api: fakeAutoguardApi({
+        async getGroupState(chatId) {
+          return {
+            chat_id: chatId,
+            enabled: true,
+            enabled_by_user_id: "1",
+            window_date: "2026-12-14",
+            scan_count: 0,
+          };
+        },
+      }),
+      scanner: async (content) => {
+        scanned.push(content.text ?? "");
+        return { status: "SAFE" as const, headline: "fine", reasons: ["ok"] };
+      },
+    });
+
+    await handleIncomingMessage(
+      deps,
+      contextOf(
+        {
+          message_id: 98,
+          text: "/giveaway claim 1 ETH at https://example.com/claim",
+        },
+        reply,
+        "supergroup"
+      )
+    );
+
+    expect(scanned).toHaveLength(1);
+  });
+});
+
+describe("the Bot runtime (issue #7)", () => {
+  it("keeps the polling alive when a handler throws", () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      // The error handler of the Bot must not throw itself, otherwise the
+      // process would end on the first failing update.
+      expect(() => logBotError(new Error("telegram is down"))).not.toThrow();
+      expect(logged).toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("prefers the username Telegram reports over the configured one", () => {
+    expect(resolveBotUsername("SigiVerifyBot", "sigibot")).toBe("sigiverifybot");
+    expect(resolveBotUsername(undefined, "SigiBot")).toBe("sigibot");
+  });
+
+  it("knows which commands it answers itself", () => {
+    expect(isBotCommand("/verify")).toBe(true);
+    expect(isBotCommand("/quota now")).toBe(true);
+    expect(isBotCommand("/autoguard@SigiBot on")).toBe(true);
+    expect(isBotCommand("/giveaway send 1 ETH")).toBe(false);
+  });
+
+  it("reduces the share query to the characters a switch-inline query carries", () => {
+    const query = buildShareQuery("DANGER", "Possible wallet drainer! 🔴");
+
+    expect(query).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(query.length).toBeLessThanOrEqual(64);
+  });
+
+  it("answers a mention only when the whole username is written", async () => {
+    const { fetchImpl, calls } = fakeFetch(() => ({ body: VERDICT_CARD }));
+    const reply = fakeReply();
+    const deps = depsFor({
+      core: { baseUrl: "http://core.test", apiKey: API_KEY, fetchImpl },
+      botUsername: "sigibot",
+    });
+
+    // "@sigibot_helper" is a different account, so the message is not
+    // addressed to the Bot and is not verified.
+    await handleIncomingMessage(
+      deps,
+      contextOf(
+        { message_id: 99, text: "@sigibot_helper check this claim" },
+        reply,
+        "supergroup"
+      )
+    );
+
+    expect(calls).toHaveLength(0);
+    expect(reply.replies).toHaveLength(0);
+  });
+
+  it("asks for the verdict in the language of the Bot copy", () => {
+    const request = buildVerifyRequest({ text: "a claim to verify" });
+
+    expect(request.options).toMatchObject({ language: "en" });
+  });
+
+  it("refuses the Auto-Guard command of a message without a sender", async () => {
+    const reply = fakeReply();
+    const adminChecks: number[] = [];
+    const deps = depsFor({
+      async getChatMember(chatId, userId) {
+        adminChecks.push(userId);
+        return { status: "administrator" };
+      },
+    });
+
+    await handleAutoguardCommandMessage(
+      deps,
+      {
+        message: { message_id: 100, text: "/autoguard on" },
+        chat: { id: CHAT_ID, type: "supergroup" },
+        reply,
+      },
+      "on"
+    );
+
+    expect(adminChecks).toHaveLength(0);
+    expect(reply.replies.at(-1)?.text).toContain("Only group admins");
+  });
+
+  it("forgets the counters of the verifications that are long gone", () => {
+    const throttle = new StatusEditThrottle();
+    for (let index = 0; index < 1001; index += 1) {
+      throttle.allow({ chatId: "chat", verificationId: `v${index}` }, index);
+    }
+
+    // The first verification was forgotten, so its budget starts again
+    // instead of the counter growing for the lifetime of the process.
+    expect(
+      throttle.allow({ chatId: "chat", verificationId: "v0" }, 100_000)
+    ).toBe(true);
   });
 });
