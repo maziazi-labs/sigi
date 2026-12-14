@@ -497,6 +497,12 @@ describe("Core API end-to-end (HTTP -> SQLite -> Jalur A & B -> quota/SSRF)", ()
     expect(second.status).toBe(429);
     const body = await second.json();
     expect(body.error.code).toBe("QUOTA_EXCEEDED");
+    // The retry hint of the body is mirrored into the `Retry-After` header
+    // that the CORS allowlist already exposes.
+    expect(Number(second.headers.get("retry-after"))).toBe(
+      body.error.retry_after_seconds
+    );
+    expect(Number(second.headers.get("retry-after"))).toBeGreaterThan(0);
   });
 
   it("returns 429 GLOBAL_DAILY_CAP_REACHED when a global cap is exhausted", async () => {
