@@ -91,7 +91,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.workspace == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v4
@@ -104,13 +104,17 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm audit --prod --audit-level=high
+      # The MV3 suite drives the built bundle in apps/chrome-extension/dist, so
+      # the browser must be installed in the same job that built it.
+      - run: pnpm --filter @sigi/chrome-extension exec playwright install --with-deps chromium
+      - run: pnpm --filter @sigi/chrome-extension test:e2e
 
   web:
     name: web
     needs: changes
     if: needs.changes.outputs.web == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v4
@@ -120,6 +124,10 @@ jobs:
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @sigi/web build
+      # The suite serves the built site through `astro preview`, so it runs
+      # after the build in the same job.
+      - run: pnpm --filter @sigi/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @sigi/web test:e2e
 
   cloudflare-ready:
     name: cloudflare ready
