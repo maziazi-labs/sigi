@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { build } from "vite";
 import type { VerdictCard } from "@sigi/shared-types";
 
 const EXTENSION_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -321,6 +322,42 @@ test.describe("Sigi Chrome Extension (MV3)", () => {
     await panel.getByRole("button", { name: "Retry" }).click();
     await expect(panel.locator(".badge")).toHaveText("UNVERIFIED");
     await expect(panel.locator(".score__value")).toHaveText("—");
+  });
+
+  test("generates host permissions for the origin the bundle calls", async () => {
+    // The build output goes to a scratch directory so the shipped `dist/`
+    // bundle the other tests load is left untouched.
+    const outDir = join(
+      EXTENSION_ROOT,
+      "node_modules/.cache",
+      `sigi-origin-build-${Date.now()}`
+    );
+    const previousOrigin = process.env.VITE_SIGI_CORE_API_URL;
+    process.env.VITE_SIGI_CORE_API_URL = "https://staging.example.com";
+
+    try {
+      await build({
+        root: EXTENSION_ROOT,
+        configFile: join(EXTENSION_ROOT, "vite.config.ts"),
+        logLevel: "silent",
+        build: { outDir, emptyOutDir: true },
+      });
+
+      const manifest = JSON.parse(
+        readFileSync(join(outDir, "manifest.json"), "utf8")
+      ) as { host_permissions: string[] };
+
+      expect(manifest.host_permissions).toContain(
+        "https://staging.example.com/*"
+      );
+    } finally {
+      if (previousOrigin === undefined) {
+        delete process.env.VITE_SIGI_CORE_API_URL;
+      } else {
+        process.env.VITE_SIGI_CORE_API_URL = previousOrigin;
+      }
+      rmSync(outDir, { recursive: true, force: true });
+    }
   });
 
   test("ships a ZIP artifact with a valid MV3 manifest", () => {
