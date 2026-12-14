@@ -62,10 +62,10 @@ Run of **2026-12-14**, 81 requests, no failed request. Full output: [`benchmarks
 
 | Suite | Samples | p50 (ms) | p95 (ms) | max (ms) | Cache hits |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| Text and URL claims | 50 | 1.6 | 3.2 | 23.3 | 0 |
-| Unique images | 15 | 1.5 | 2.9 | 2.9 | 0 |
-| Cache-hit replay | 15 | 0.4 | 0.6 | 0.6 | 15 |
-| Mode Privat TEE | 1 | 0.9 | 0.9 | 0.9 | 0 |
+| Text and URL claims | 50 | 1.7 | 3.1 | 24.0 | 0 |
+| Unique images | 15 | 1.5 | 2.3 | 2.3 | 0 |
+| Cache-hit replay | 15 | 0.5 | 0.7 | 0.7 | 15 |
+| Mode Privat TEE | 1 | 1.1 | 1.1 | 1.1 | 0 |
 
 | Path | Subnets called | Cost per 1,000 verifications |
 | :--- | :--- | ---: |
