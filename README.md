@@ -20,7 +20,7 @@ Sigi verifies images, text claims, and URLs across three user surfaces backed by
 
 - `packages/shared-types/` — Shared Zod v4 schemas (`VerifyRequest`, `VerdictCard`, `ErrorCode`, `McpToolSchemas`)
 - `apps/core-api/` — Unified Hono Core API (5-subnet orchestrator, SQLite WAL cache & rate limiter, deterministic consensus guardrails, Remote MCP `/mcp`)
-- `apps/telegram-bot/` — Telegram Bot (`grammY`) for DM forward, group `@SigiBot` replies, and opt-in Auto-Guard
+- `apps/telegram-bot/` — Telegram Bot (`grammY`) for DM forward, group `@SigiVerifyBot` replies, and opt-in Auto-Guard
 - `apps/chrome-extension/` — Manifest V3 Chrome Extension (Highlight Fact-Check, right-click image/link, Side Panel + Private Mode TEE toggle)
 - `apps/mcp-server/` — `@sigi/mcp` Model Context Protocol v2 server (`stdio` via `npx`)
 - `apps/web/` — Astro installation hub deployed to Cloudflare Workers Static Assets

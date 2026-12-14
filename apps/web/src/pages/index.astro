@@ -1,5 +1,6 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import { TELEGRAM_BOT_MENTION, TELEGRAM_BOT_URL } from "../config";
 ---
 
 <Layout
@@ -25,12 +26,12 @@ import Layout from "../layouts/Layout.astro";
         <h3 id="product-telegram">Telegram Bot</h3>
         <p>Zero setup. Forward an image, a claim, or a link in DM or in a group.</p>
         <ol class="install-steps">
-          <li>Open <a href="https://t.me/SigiBot" rel="noopener">@SigiBot</a> in Telegram.</li>
+          <li>Open <a href={TELEGRAM_BOT_URL} rel="noopener">{TELEGRAM_BOT_MENTION}</a> in Telegram.</li>
           <li>Forward a post, image, or URL (files up to 10 MB).</li>
           <li>Read the Verdict Card reply.</li>
         </ol>
         <p class="card-action">
-          <a class="btn" href="https://t.me/SigiBot" rel="noopener">Open @SigiBot</a>
+          <a class="btn" href={TELEGRAM_BOT_URL} rel="noopener">Open {TELEGRAM_BOT_MENTION}</a>
         </p>
       </article>
 

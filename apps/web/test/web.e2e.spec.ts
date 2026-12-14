@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { TELEGRAM_BOT_MENTION, TELEGRAM_BOT_URL } from "../src/config";
 
 /**
  * E2E checks for the static Install Hub.
@@ -103,10 +104,12 @@ test.describe("install surfaces", () => {
 
     const telegram = page.getByRole("article", { name: "Telegram Bot" });
     await expect(telegram).toBeVisible();
-    await expect(telegram.getByRole("link", { name: /Open @SigiBot/ })).toHaveAttribute(
-      "href",
-      "https://t.me/SigiBot",
-    );
+    await expect(
+      telegram.getByRole("link", { name: `Open ${TELEGRAM_BOT_MENTION}` }),
+    ).toHaveAttribute("href", TELEGRAM_BOT_URL);
+
+    // The handle of a stranger must never be linked from the install hub.
+    await expect(page.locator('a[href="https://t.me/SigiBot"]')).toHaveCount(0);
 
     const chrome = page.getByRole("article", { name: "Chrome Extension" });
     await expect(chrome).toBeVisible();

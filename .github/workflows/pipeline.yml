@@ -179,6 +179,9 @@ jobs:
       working-directory: apps/web
       container-image: mirror.gcr.io/library/node:22-bookworm-slim
       build-command: npm install && npm run build
+      # The smoke test runs against the live Core API, so a deploy is only
+      # green when the production deployment answers on its health endpoint.
+      health-url: https://api.sigi.app/health
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
