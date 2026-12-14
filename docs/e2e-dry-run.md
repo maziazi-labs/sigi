@@ -68,7 +68,7 @@ path and the upstream routing — was exercised against the real running service
 | Step | Result | Evidence |
 | :--- | :--- | :--- |
 | Portal reachable | **PASS** — `HTTP/2 200` from `https://sigi-web.maziazi.workers.dev/` | curl |
-| Install button 1 — Telegram Bot | **PASS** — `https://t.me/SigiBot` → `200` | curl |
+| Install button 1 — Telegram Bot | **PASS** — `https://t.me/SigiVerifyBot` → `200` | curl |
 | Install button 2 — Chrome Extension | **PARTIAL** — the button and `/releases` answer `200`, but **no release carries a `sigi-extension-v*.zip`** | `gh release download --pattern "*.zip"` → `no assets to download` (exit 1) |
 | Install button 3 — MCP Server | **PARTIAL** — the button shows `npx -y @sigi/mcp`, but the package is **not on npm** | registry `404` |
 | Phase 4 benchmark table | **PASS** — `/how-it-works` matches `benchmarks/RESULTS.md` on every number | diff of the published table |

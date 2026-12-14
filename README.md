@@ -11,7 +11,7 @@ evidence behind it.
 
 | Surface | What you do | Where it is |
 | :--- | :--- | :--- |
-| **Telegram Bot** | Forward a message or an image to `@SigiBot` in a DM, or reply to it in a group | [t.me/SigiBot](https://t.me/SigiBot) |
+| **Telegram Bot** | Forward a message or an image to `@SigiVerifyBot` in a DM, or reply to it in a group | [t.me/SigiVerifyBot](https://t.me/SigiVerifyBot) |
 | **Chrome Extension (MV3)** | Right-click a selection, an image or a link → Verdict Card in the Side Panel | [GitHub Releases](https://github.com/maziazi-labs/sigi/releases) (`sigi-extension-v*.zip`) |
 | **MCP Server** | `verify_claim`, `verify_image`, `grounded_research`, `private_verify` from Claude Desktop / Cursor | `npx -y @sigi/mcp` |
 | **Web portal** | Installation hub and the measured benchmark table (`/how-it-works`) | [sigi-web.maziazi.workers.dev](https://sigi-web.maziazi.workers.dev/) |
@@ -70,7 +70,7 @@ Three properties hold across all surfaces:
 
 ```
                     ┌──────────────────┐      ┌──────────────────────────────────────┐
-                    │  @SigiBot        │      │  Chrome Extension (MV3)              │
+                    │  @SigiVerifyBot  │      │  Chrome Extension (MV3)              │
                     │  grammY          │      │  context menu → Side Panel           │
                     └────────┬─────────┘      └───────────────┬──────────────────────┘
                              │                                │
@@ -134,9 +134,9 @@ verdict. The cost of that decision is measured, not guessed — see the tables b
 
 ### 1 — Telegram Bot
 
-1. Open [t.me/SigiBot](https://t.me/SigiBot) and press **Start**.
+1. Open [t.me/SigiVerifyBot](https://t.me/SigiVerifyBot) and press **Start**.
 2. **Direct message:** forward any text, a claim or a photo of a claim to the bot.
-3. **Group:** reply to a message with `@SigiBot` — the bot answers in place with the Verdict Card. The
+3. **Group:** reply to a message with `@SigiVerifyBot` — the bot answers in place with the Verdict Card. The
    bot commands are `/start`, `/verify`, `/quota` and `/autoguard` (Auto-Guard is for group admins and
    can be switched on with `/autoguard on`).
 4. The card names every subnet that was consulted, the trust score, the reasons and the cost.
