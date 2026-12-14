@@ -4,11 +4,19 @@ name: release-products
 # 1. Core API & Telegram Bot -> GHCR container image (ghcr.io/maziazi-labs/sigi)
 # 2. Chrome Extension MV3 -> Packed ZIP attached to GitHub Release
 # 3. MCP Server (@sigi/mcp) -> Published to npm (when NPM_TOKEN secret is set)
+#
+# The trigger is the published GitHub Release, not the tag push: release-please
+# creates the tag through the GitHub API, which does not emit a `push` event, so
+# a `push: tags:` trigger never fired for the tags release-please produced.
 on:
-  push:
-    tags:
-      - "v*"
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release tag to publish the products for (for example v0.3.0)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -19,9 +27,13 @@ jobs:
     name: publish core-api & telegram-bot image
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      # The release the products belong to. On a published release this is the
+      # tag of that release; on a manual run it is the tag given in the input.
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7f67 # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -31,13 +43,15 @@ jobs:
           context: .
           push: true
           tags: |
-            ghcr.io/maziazi-labs/sigi:${{ github.ref_name }}
+            ghcr.io/maziazi-labs/sigi:${{ env.RELEASE_TAG }}
             ghcr.io/maziazi-labs/sigi:latest
 
   chrome-extension:
     name: package chrome extension zip
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v4
@@ -56,19 +70,24 @@ jobs:
         # block the request at runtime.
         run: |
           cd apps/chrome-extension/dist
-          zip -r "../../../sigi-extension-${GITHUB_REF_NAME}.zip" .
+          zip -r "../../../sigi-extension-${RELEASE_TAG}.zip" .
       - name: Upload ZIP to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload "${GITHUB_REF_NAME}" "sigi-extension-${GITHUB_REF_NAME}.zip" --clobber || \
-          gh release create "${GITHUB_REF_NAME}" "sigi-extension-${GITHUB_REF_NAME}.zip" --title "Sigi ${GITHUB_REF_NAME}" --generate-notes
+          gh release upload "${RELEASE_TAG}" "sigi-extension-${RELEASE_TAG}.zip" --clobber || \
+          gh release create "${RELEASE_TAG}" "sigi-extension-${RELEASE_TAG}.zip" --title "Sigi ${RELEASE_TAG}" --generate-notes
 
   mcp-publish:
     name: publish @sigi/mcp to npm
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+      # The npm token is only needed for the publish step itself. It is exposed
+      # to the whole job on purpose, because a secret cannot be read in an `if`
+      # condition — the step below decides with the value it already has.
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v4
@@ -79,9 +98,21 @@ jobs:
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @sigi/shared-types build && pnpm --filter @sigi/mcp build
+      - name: Check the npm token
+        id: token
+        run: |
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::NPM_TOKEN is not configured, so @sigi/mcp is not published to npm."
+          fi
       - name: Publish to npm (when NPM_TOKEN is configured)
-        if: env.NODE_AUTH_TOKEN != ''
+        if: steps.token.outputs.present == 'true'
         working-directory: apps/mcp-server
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public
+        run: |
+          # The published version always follows the release tag, also when the
+          # workflow is dispatched for a tag whose commit carries another
+          # version in `package.json`.
+          npm version "${RELEASE_TAG#v}" --no-git-tag-version --allow-same-version
+          npm publish --access public
