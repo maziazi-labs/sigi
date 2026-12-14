@@ -153,51 +153,69 @@ import Layout from "../layouts/Layout.astro";
   </section>
 
   <section class="section" aria-labelledby="benchmark-title" id="benchmarks">
-    <h2 id="benchmark-title">Phase 4 benchmark: results pending</h2>
+    <h2 id="benchmark-title">Phase 4 benchmark: measured results</h2>
     <p class="lede">
-      No accuracy, latency, or cost figure is claimed on this page before it is measured. The
-      suites below are planned for Phase 4; measured values will be published in
-      <code>benchmarks/RESULTS.md</code> and linked here afterwards.
+      Every figure below comes from a run of <code>benchmarks/run-benchmark.ts</code> on 2026-12-14.
+      The runner drives a real Core API over HTTP and reads the latency, the verdicts and the cost
+      back out of each response, so nothing on this page is hand-written. The full run is published
+      in <code>benchmarks/RESULTS.md</code>.
     </p>
     <div class="card table-wrap">
       <table>
-        <caption>Planned Phase 4 benchmark suites. Published result stays empty until measured.</caption>
+        <caption>Measured Phase 4 benchmark results, 2026-12-14. 81 requests, none failed.</caption>
         <thead>
           <tr>
             <th scope="col">Suite</th>
-            <th scope="col">Planned sample</th>
-            <th scope="col">Published result</th>
+            <th scope="col">Sample</th>
+            <th scope="col">Measured result</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <th scope="row">Text and URL claims</th>
             <td>50 prompts</td>
-            <td><span class="pending">Pending Phase 4</span></td>
+            <td>50 of 50 verified, 0 cache hits</td>
           </tr>
           <tr>
             <th scope="row">Unique images</th>
             <td>15 images</td>
-            <td><span class="pending">Pending Phase 4</span></td>
+            <td>15 of 15 verified, 0 cache hits</td>
           </tr>
           <tr>
             <th scope="row">Cache-hit replay</th>
             <td>15 cached items</td>
-            <td><span class="pending">Pending Phase 4</span></td>
+            <td>15 of 15 served from SQLite</td>
           </tr>
           <tr>
             <th scope="row">Latency</th>
             <td>p50 and p95 per surface</td>
-            <td><span class="pending">Pending Phase 4</span></td>
+            <td>Text and URL p50 1.6 ms, p95 3.2 ms; images p50 1.7 ms, p95 2.8 ms; cache hit p50 0.5 ms, p95 0.6 ms</td>
+          </tr>
+          <tr>
+            <th scope="row">Cost per 1,000 verifications</th>
+            <td>Text, image, cache, TEE</td>
+            <td>$1.82 text and URL, $3.82 image, $0.00 cache hit, $1.50 Mode Privat</td>
           </tr>
           <tr>
             <th scope="row">Web2 cost comparison</th>
             <td>Public list prices</td>
-            <td><span class="pending">Pending Phase 4</span></td>
+            <td>Reality Defender $0.399 per scan; Hive Visual Moderation $3.00 per 1,000 requests</td>
+          </tr>
+          <tr>
+            <th scope="row">Live subnet round trip</th>
+            <td>Five Bittensor subnets</td>
+            <td><span class="pending">Pending a live deployment</span></td>
           </tr>
         </tbody>
       </table>
     </div>
+    <p class="bench-note">
+      No Sigi deployment with live subnet credentials exists yet, so the run pointed the five subnet
+      adapters at local stubs that speak the same HTTP contracts. The latency above therefore
+      measures Sigi itself, and not the round trip to the five Bittensor subnets. The cost per
+      1,000 verifications is decided by the orchestrator and does not change with that
+      substitution.
+    </p>
   </section>
 
   <section class="section" aria-labelledby="cta-title">
@@ -224,6 +242,12 @@ import Layout from "../layouts/Layout.astro";
 
   .path-note {
     margin-top: -6px;
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+
+  .bench-note {
+    margin-top: -8px;
     color: var(--muted);
     font-size: 0.92rem;
   }
