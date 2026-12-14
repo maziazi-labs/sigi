@@ -192,13 +192,16 @@ describe("service worker staging", () => {
     await loadBackground(mock.chrome);
 
     mock.fireContextMenu(IMAGE_CLICK, TAB);
+
+    // The panel must open inside the gesture, before anything is awaited.
+    expect(mock.openCalls).toEqual([{ tabId: 42 }]);
+
     await flush();
 
     expect(mock.session.get(PENDING_STORAGE_KEY)).toMatchObject({
       type: "image",
       media_url: "https://cdn.example.com/photo.png",
     });
-    expect(mock.openCalls).toEqual([{ tabId: 42 }]);
   });
 
   it("stages the link target for the link context menu", async () => {
@@ -206,13 +209,16 @@ describe("service worker staging", () => {
     await loadBackground(mock.chrome);
 
     mock.fireContextMenu(LINK_CLICK, TAB);
+
+    // The panel must open inside the gesture, before anything is awaited.
+    expect(mock.openCalls).toEqual([{ tabId: 42 }]);
+
     await flush();
 
     expect(mock.session.get(PENDING_STORAGE_KEY)).toMatchObject({
       type: "url",
       url: "https://news.example.com/article",
     });
-    expect(mock.openCalls).toEqual([{ tabId: 42 }]);
   });
 
   it("stages nothing for an unknown context menu item", async () => {
