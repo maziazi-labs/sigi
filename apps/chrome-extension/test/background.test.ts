@@ -198,6 +198,16 @@ const SELECTION_CLICK = {
   selectionText: "sensitive claim about the election",
 };
 
+const IMAGE_CLICK = {
+  menuItemId: "sigi-verify-image",
+  srcUrl: "https://cdn.example.com/photo.png",
+};
+
+const LINK_CLICK = {
+  menuItemId: "sigi-verify-link",
+  linkUrl: "https://news.example.com/article",
+};
+
 const TAB = { id: 42, windowId: 7 };
 
 describe("service worker staging", () => {
