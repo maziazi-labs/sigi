@@ -19,5 +19,8 @@
   "dependencies": {
     "@modelcontextprotocol/server": "^2.5.0",
     "@sigi/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0"
   }
 }
