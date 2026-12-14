@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildHostPermissions, resolveApiOrigin } from "./src/lib/origin";
+import { buildHostPermissions, resolveApiOrigin } from "./src/lib/origin.js";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
 
