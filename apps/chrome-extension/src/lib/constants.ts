@@ -28,33 +28,35 @@ export const PUBLIC_DEMO_API_KEY =
  * let the worker stage a context-menu payload — copying selected page text
  * into `chrome.storage.session` — while private mode was still on.
  *
+ * The query names the tab and window it is about, so only the panel that
+ * serves that tab may answer it. Every query also carries a `requestId`, so
+ * the worker can tell the answers apart instead of trusting whichever panel
+ * happens to respond first.
+ *
  * Nothing about the mode is written to `chrome.storage.*`, so private mode
  * leaves no storage trace.
  */
 export const PRIVATE_MODE_QUERY_MESSAGE = "sigi:private-mode-query";
 
-/**
- * How long the worker waits for the Side Panel to answer the private-mode
- * query before it gives up and stages nothing.
- *
- * The panel is opened by the very click that triggers the query, so it is
- * usually still loading. The worker therefore retries until the panel answers
- * or the deadline passes. When the deadline passes the worker stages nothing:
- * an unanswered query is not a "not private" answer.
- */
-export const PRIVATE_MODE_QUERY_DEADLINE_MS = 1500;
+/** A panel's answer to a private-mode query, scoped to the tab it serves. */
+export const PRIVATE_MODE_ANSWER_MESSAGE = "sigi:private-mode-answer";
 
-/** Pause between two private-mode queries while the panel is still loading. */
-export const PRIVATE_MODE_QUERY_RETRY_MS = 100;
+/** The worker tells the panel that a context-menu payload was not staged. */
+export const PENDING_DECLINED_MESSAGE = "sigi:pending-declined";
+
+/** How long the worker waits for the panel to answer a private-mode query. */
+export const PRIVATE_MODE_QUERY_TIMEOUT_MS = 2_000;
 
 /**
- * Alarm that purges a staged context-menu payload nobody consumed.
+ * How often the worker repeats a private-mode query while it waits.
  *
- * `PENDING_TTL_MS` was only consulted when the panel read the payload, so a
- * payload whose panel was never opened stayed in `chrome.storage.session`
- * until the browser restarted. The alarm makes the worker sweep it on its own.
+ * A panel opened by the same gesture needs a moment to load its listener, so
+ * the question is repeated until it is answered.
  */
-export const PENDING_PURGE_ALARM = "sigi:purge-stale-pending";
+export const PRIVATE_MODE_QUERY_RETRY_MS = 150;
 
-/** How often the worker sweeps for a stale staged payload. */
-export const PENDING_PURGE_PERIOD_MINUTES = 1;
+/** Name of the alarm that purges staged payloads nobody consumed. */
+export const STALE_PENDING_ALARM = "sigi:purge-stale-pending";
+
+/** How often the worker wakes up to purge a staged payload that went stale. */
+export const STALE_PENDING_PURGE_PERIOD_MINUTES = 1;

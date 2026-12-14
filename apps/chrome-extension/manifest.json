@@ -8,8 +8,8 @@
     "sidePanel",
     "contextMenus",
     "storage",
-    "activeTab",
-    "alarms"
+    "alarms",
+    "activeTab"
   ],
   "host_permissions": [
     "https://api.sigi.app/*",

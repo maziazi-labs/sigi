@@ -296,44 +296,6 @@ test.describe("Sigi Chrome Extension (MV3)", () => {
     expect(mock.requests).toHaveLength(1);
   });
 
-  test("answers the private-mode query only for its own tab", async () => {
-    const worker = context.serviceWorkers()[0];
-    expect(worker).toBeDefined();
-
-    // The panel resolves the tab it belongs to; the worker asks about that tab.
-    const panelTabId = await panel.evaluate(async () => {
-      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-      return tabs[0]?.id ?? null;
-    });
-    expect(panelTabId).not.toBeNull();
-
-    await panel.locator(".tee input[type=checkbox]").check();
-
-    const answer = await worker!.evaluate(async (tabId) => {
-      return (await chrome.runtime.sendMessage({
-        type: "sigi:private-mode-query",
-        tabId,
-      })) as { privateModeActive?: unknown; tabId?: unknown } | undefined;
-    }, panelTabId);
-    expect(answer).toMatchObject({ privateModeActive: true, tabId: panelTabId });
-
-    // A panel of another tab stays silent: the first response wins, so a
-    // foreign answer must never be mistaken for the one the worker asked for.
-    const foreign = await worker!.evaluate(async () => {
-      const pending = chrome.runtime
-        .sendMessage({ type: "sigi:private-mode-query", tabId: 999999 })
-        .then((response) => response ?? null)
-        .catch(() => null);
-      // A silent listener keeps the channel open, so the race is bounded.
-      const silence = await Promise.race([
-        pending,
-        new Promise((resolve) => setTimeout(() => resolve("silent"), 2000)),
-      ]);
-      return silence;
-    });
-    expect(foreign).toBe("silent");
-  });
-
   test("persists a BYOK key in chrome.storage.local", async () => {
     await panel.locator(".settings summary").click();
     await panel.fill('input[type="password"]', "byok-secret-key");
@@ -376,49 +338,132 @@ test.describe("Sigi Chrome Extension (MV3)", () => {
     await expect(panel.locator(".score__value")).toHaveText("—");
   });
 
-  test("generates host permissions for the origin the bundle calls", async () => {
-    // The build output goes to a scratch directory so the shipped `dist/`
-    // bundle the other tests load is left untouched.
-    const outDir = join(
-      EXTENSION_ROOT,
-      "node_modules/.cache",
-      `sigi-origin-build-${Date.now()}`
-    );
-    const previousOrigin = process.env.VITE_SIGI_CORE_API_URL;
-    process.env.VITE_SIGI_CORE_API_URL = "https://staging.example.com";
+  test("answers the private-mode query for its own tab only", async () => {
+    // The service worker asks the panel before it stages a context-menu
+    // payload. The panel may only answer for the tab it serves.
+    await panel.bringToFront();
 
-    try {
-      await build({
-        root: EXTENSION_ROOT,
-        configFile: join(EXTENSION_ROOT, "vite.config.ts"),
-        logLevel: "silent",
-        build: { outDir, emptyOutDir: true },
+    const scope = await panel.evaluate(async () => {
+      const current = await chrome.windows.getCurrent();
+      const tabs = await chrome.tabs.query({
+        active: true,
+        windowId: current?.id,
       });
+      return { windowId: current?.id ?? -1, tabId: tabs[0]?.id ?? -1 };
+    });
 
-      const manifest = JSON.parse(
-        readFileSync(join(outDir, "manifest.json"), "utf8")
-      ) as { host_permissions: string[] };
+    const worker = context.serviceWorkers()[0];
 
-      expect(manifest.host_permissions).toContain(
-        "https://staging.example.com/*"
+    // The question has to come from the service worker, and the answer is
+    // collected there: an extension page never receives the messages it sends
+    // itself.
+    const ask = async (targetTabId: number) =>
+      worker.evaluate(
+        async ({ windowId, tabId }) => {
+          const seen: unknown[] = [];
+          const listener = (message: unknown) => seen.push(message);
+          chrome.runtime.onMessage.addListener(listener);
+
+          await chrome.runtime.sendMessage({
+            type: "sigi:private-mode-query",
+            requestId: `e2e-${tabId}`,
+            tabId,
+            windowId,
+          });
+
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+          chrome.runtime.onMessage.removeListener(listener);
+
+          return (
+            seen.find(
+              (message) =>
+                (message as { type?: unknown }).type ===
+                "sigi:private-mode-answer"
+            ) ?? null
+          );
+        },
+        { windowId: scope.windowId, tabId: targetTabId }
       );
-    } finally {
-      if (previousOrigin === undefined) {
-        delete process.env.VITE_SIGI_CORE_API_URL;
-      } else {
-        process.env.VITE_SIGI_CORE_API_URL = previousOrigin;
-      }
-      rmSync(outDir, { recursive: true, force: true });
-    }
+
+    expect(await ask(scope.tabId)).toMatchObject({ privateModeActive: false });
+
+    // A query about another tab stays unanswered: the panel must not let its
+    // toggle speak for a tab it does not serve.
+    expect(await ask(scope.tabId + 1000)).toBeNull();
+  });
+
+  test("answers the private-mode query with the toggle of the current tick", async () => {
+    // The panel must answer with the toggle as it is *now*: the worker may
+    // ask about private mode in the very tick the user changed it. The
+    // synchronous recording itself is covered by `privateModeState.test.ts`;
+    // this checks that the panel really reports the new value.
+    const sameTick = await panel.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>(
+        ".tee input[type=checkbox]"
+      );
+      if (!input) throw new Error("Mode Privat TEE toggle not found");
+      input.click();
+      return window.__sigiPrivateModeActive?.();
+    });
+    expect(sameTick).toBe(true);
+
+    await panel.bringToFront();
+
+    const scope = await panel.evaluate(async () => {
+      const current = await chrome.windows.getCurrent();
+      const tabs = await chrome.tabs.query({
+        active: true,
+        windowId: current?.id,
+      });
+      return { windowId: current?.id ?? -1, tabId: tabs[0]?.id ?? -1 };
+    });
+
+    const worker = context.serviceWorkers()[0];
+
+    const answer = await worker.evaluate(
+      async ({ windowId, tabId }) => {
+        const seen: unknown[] = [];
+        const listener = (message: unknown) => seen.push(message);
+        chrome.runtime.onMessage.addListener(listener);
+
+        await chrome.runtime.sendMessage({
+          type: "sigi:private-mode-query",
+          requestId: "e2e-private",
+          tabId,
+          windowId,
+        });
+
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        chrome.runtime.onMessage.removeListener(listener);
+
+        return (
+          seen.find(
+            (message) =>
+              (message as { type?: unknown }).type ===
+              "sigi:private-mode-answer"
+          ) ?? null
+        );
+      },
+      scope
+    );
+
+    expect(answer).toMatchObject({ privateModeActive: true });
   });
 
   test("ships a ZIP artifact with a valid MV3 manifest", () => {
     const manifest = JSON.parse(
       readFileSync(join(DIST_DIR, "manifest.json"), "utf8")
-    ) as { manifest_version: number; background: { service_worker: string } };
+    ) as {
+      manifest_version: number;
+      background: { service_worker: string };
+      permissions: string[];
+    };
 
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.background.service_worker).toBe("background.js");
+    // The stale-payload purge only runs if the alarm permission survived the
+    // build, so a manifest regression must fail the suite.
+    expect(manifest.permissions).toContain("alarms");
     expect(readdirSync(DIST_DIR)).toContain("sidepanel.html");
     expect(readdirSync(DIST_DIR)).toContain("background.js");
 

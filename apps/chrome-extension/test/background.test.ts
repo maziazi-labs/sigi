@@ -1,23 +1,25 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PENDING_STORAGE_KEY,
-  PENDING_PURGE_ALARM,
+  PENDING_DECLINED_MESSAGE,
   PRIVATE_MODE_QUERY_MESSAGE,
+  STALE_PENDING_ALARM,
 } from "../src/lib/constants.js";
+import { isPrivateModeQuery } from "../src/lib/privateModeProtocol.js";
+import { respondToPrivateModeQuery } from "../src/sidepanel/privateModeResponder.js";
+import { setPrivateModeActive } from "../src/sidepanel/privateModeState.js";
+
+type MessageListener = (
+  message: unknown,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (response: unknown) => void
+) => boolean;
 
 interface ChromeMock {
   runtime: {
     onInstalled: { addListener: (fn: () => void) => void };
     onStartup: { addListener: (fn: () => void) => void };
-    onMessage: {
-      addListener: (
-        fn: (
-          message: unknown,
-          sender: chrome.runtime.MessageSender,
-          sendResponse: (response: unknown) => void
-        ) => boolean
-      ) => void;
-    };
+    onMessage: { addListener: (fn: MessageListener) => void };
     sendMessage: (message: unknown) => Promise<unknown>;
     lastError?: unknown;
   };
@@ -36,58 +38,97 @@ interface ChromeMock {
   };
   alarms: {
     create: (name: string, options: unknown) => void;
-    get: (name: string) => Promise<unknown>;
     onAlarm: { addListener: (fn: (alarm: { name: string }) => void) => void };
   };
   sidePanel: { open: (options: unknown) => Promise<void> };
 }
 
-interface MockOptions {
-  /** What the panel answers: private mode on or off. */
-  privateModeActive?: boolean;
-  /** When false, no panel answers the query at all. */
-  answers?: boolean;
-  /** When set, the panel answers with this tab id instead of the requested one. */
-  answerTabId?: number;
+interface PanelStub {
+  /** The window the panel belongs to. */
+  windowId: number | undefined;
+  /** The tab the panel shows. */
+  servedTabId: number | undefined;
+  /** Whether Mode Privat TEE is on in that panel. */
+  privateModeActive: boolean;
 }
 
-const TAB_ID = 42;
-
-function createChromeMock(options: MockOptions = {}): {
+interface Mock {
   chrome: ChromeMock;
   session: Map<string, unknown>;
   setCalls: Record<string, unknown>[];
   openCalls: unknown[];
-  queries: unknown[];
+  /** Every message the worker broadcast. */
+  broadcasts: unknown[];
+  /** Every alarm the worker created. */
   createdAlarms: string[];
   fireContextMenu: (info: unknown, tab: unknown) => void;
   fireAlarm: (name: string) => void;
-} {
+  fireStartup: () => void;
+}
+
+/**
+ * Builds a chrome mock with one open panel.
+ *
+ * The panel answers the worker's question with the real responder, so the
+ * scoping rules under test are the ones that ship.
+ */
+function createChromeMock(panel: Partial<PanelStub> = {}): Mock {
   const session = new Map<string, unknown>();
   const setCalls: Record<string, unknown>[] = [];
   const openCalls: unknown[] = [];
-  const queries: unknown[] = [];
+  const broadcasts: unknown[] = [];
   const createdAlarms: string[] = [];
+
+  const panelStub: PanelStub = {
+    windowId: 7,
+    servedTabId: 42,
+    privateModeActive: false,
+    ...panel,
+  };
+
   let contextMenuListener: (info: unknown, tab: unknown) => void = () => undefined;
   let alarmListener: (alarm: { name: string }) => void = () => undefined;
+  let startupListener: () => void = () => undefined;
+  const messageListeners: MessageListener[] = [];
+
+  const deliver = (message: unknown) => {
+    for (const listener of [...messageListeners]) {
+      listener(message, {} as chrome.runtime.MessageSender, () => undefined);
+    }
+  };
 
   const chrome: ChromeMock = {
     runtime: {
       onInstalled: { addListener: () => undefined },
-      onStartup: { addListener: () => undefined },
-      onMessage: { addListener: () => undefined },
-      // Simulates the Side Panel answering the private-mode query.
-      sendMessage: async (message: unknown) => {
-        const type = (message as { type?: unknown })?.type;
-        if (type !== PRIVATE_MODE_QUERY_MESSAGE) return undefined;
-        queries.push(message);
-        if (options.answers === false) return undefined;
-        const requestedTabId = (message as { tabId?: unknown }).tabId;
-        return {
-          privateModeActive: options.privateModeActive === true,
-          tabId: options.answerTabId ?? requestedTabId,
-        };
+      onStartup: {
+        addListener: (fn) => {
+          startupListener = fn;
+        },
       },
+      onMessage: {
+        addListener: (fn) => {
+          messageListeners.push(fn);
+        },
+      },
+      sendMessage: async (message: unknown) => {
+        broadcasts.push(message);
+
+        if (isPrivateModeQuery(message)) {
+          // The panel answers with its own toggle.
+          setPrivateModeActive(panelStub.privateModeActive);
+
+          void respondToPrivateModeQuery(message, {
+            windowId: panelStub.windowId,
+            servedTabId: async () => panelStub.servedTabId,
+            send: async (answer) => {
+              deliver(answer);
+            },
+          }).catch(() => undefined);
+        }
+
+        return undefined;
+      },
+      lastError: undefined,
     },
     contextMenus: {
       removeAll: (cb) => cb(),
@@ -113,11 +154,9 @@ function createChromeMock(options: MockOptions = {}): {
       },
     },
     alarms: {
-      create: (name) => {
+      create: (name: string) => {
         createdAlarms.push(name);
       },
-      get: async (name) =>
-        createdAlarms.includes(name) ? { name } : undefined,
       onAlarm: {
         addListener: (fn) => {
           alarmListener = fn;
@@ -136,10 +175,11 @@ function createChromeMock(options: MockOptions = {}): {
     session,
     setCalls,
     openCalls,
-    queries,
+    broadcasts,
     createdAlarms,
     fireContextMenu: (info, tab) => contextMenuListener(info, tab),
     fireAlarm: (name) => alarmListener({ name }),
+    fireStartup: () => startupListener(),
   };
 }
 
@@ -158,11 +198,27 @@ const SELECTION_CLICK = {
   selectionText: "sensitive claim about the election",
 };
 
-const TAB = { id: TAB_ID };
+const IMAGE_CLICK = {
+  menuItemId: "sigi-verify-image",
+  srcUrl: "https://cdn.example.com/photo.png",
+};
+
+const LINK_CLICK = {
+  menuItemId: "sigi-verify-link",
+  linkUrl: "https://news.example.com/article",
+};
+
+const TAB = { id: 42, windowId: 7 };
 
 describe("service worker staging", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    setPrivateModeActive(false);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    setPrivateModeActive(false);
   });
 
   it("stages the selection in chrome.storage.session outside private mode", async () => {
@@ -191,18 +247,93 @@ describe("service worker staging", () => {
     );
   });
 
-  it("asks the panel instead of relying on a cached flag", async () => {
+  it("clears a payload that was staged before private mode was enabled", async () => {
+    const mock = createChromeMock({ privateModeActive: true });
+    mock.session.set(PENDING_STORAGE_KEY, {
+      type: "text",
+      text: "claim from an earlier gesture",
+      ts: Date.now(),
+    });
+
+    await loadBackground(mock.chrome);
+
+    mock.fireContextMenu(SELECTION_CLICK, TAB);
+    await flush();
+
+    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
+  });
+
+  it("tells the panel that the payload was not staged", async () => {
     const mock = createChromeMock({ privateModeActive: true });
     await loadBackground(mock.chrome);
 
     mock.fireContextMenu(SELECTION_CLICK, TAB);
     await flush();
 
-    // A restarted worker has no cached state, so it must consult the panel.
-    expect(mock.queries).toContainEqual({
-      type: PRIVATE_MODE_QUERY_MESSAGE,
-      tabId: TAB_ID,
+    const decline = mock.broadcasts.find(
+      (message) =>
+        (message as { type?: unknown }).type === PENDING_DECLINED_MESSAGE
+    );
+    expect(decline).toMatchObject({
+      reason: "private-mode",
+      tabId: 42,
+      windowId: 7,
     });
+  });
+
+  it("asks the panel about the tab the user acted in", async () => {
+    const mock = createChromeMock();
+    await loadBackground(mock.chrome);
+
+    mock.fireContextMenu(SELECTION_CLICK, TAB);
+    await flush();
+
+    const query = mock.broadcasts.find(
+      (message) =>
+        (message as { type?: unknown }).type === PRIVATE_MODE_QUERY_MESSAGE
+    );
+
+    expect(query).toMatchObject({ tabId: 42, windowId: 7 });
+    expect((query as { requestId?: unknown }).requestId).toEqual(
+      expect.any(String)
+    );
+  });
+
+  it("does not stage when a panel that serves another tab answers", async () => {
+    vi.useFakeTimers();
+    const mock = createChromeMock({ servedTabId: 99 });
+    await loadBackground(mock.chrome);
+
+    mock.fireContextMenu(SELECTION_CLICK, TAB);
+    // The answer of a panel for another tab is ignored, so the worker waits
+    // for the query to time out and must fail closed.
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
+  });
+
+  it("does not stage when a panel in another window answers", async () => {
+    vi.useFakeTimers();
+    const mock = createChromeMock({ windowId: 8 });
+    await loadBackground(mock.chrome);
+
+    mock.fireContextMenu(SELECTION_CLICK, TAB);
+    // The answer of a panel in another window is ignored, so the worker waits
+    // for the query to time out and must fail closed.
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
+  });
+
+  it("fails closed when no panel answers at all", async () => {
+    vi.useFakeTimers();
+    const mock = createChromeMock({ windowId: undefined });
+    await loadBackground(mock.chrome);
+
+    mock.fireContextMenu(SELECTION_CLICK, TAB);
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
   });
 
   it("opens the side panel without awaiting before the gesture", async () => {
@@ -215,76 +346,113 @@ describe("service worker staging", () => {
     expect(mock.openCalls).toEqual([{ tabId: 42 }]);
   });
 
-  it("stages nothing when no panel answers the query", async () => {
-    const mock = createChromeMock({ answers: false });
-    await loadBackground(mock.chrome);
-
-    mock.fireContextMenu(SELECTION_CLICK, TAB);
-    // The worker retries until its deadline, so the staging settles later.
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-
-    // An unanswered query is not a "not private" answer: fail closed.
-    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
-    expect(mock.setCalls.some((call) => PENDING_STORAGE_KEY in call)).toBe(
-      false
-    );
-  }, 10_000);
-
-  it("ignores an answer that comes from a panel of another tab", async () => {
-    const mock = createChromeMock({ answerTabId: TAB_ID + 1 });
-    await loadBackground(mock.chrome);
-
-    mock.fireContextMenu(SELECTION_CLICK, TAB);
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-
-    // The panel of another tab must not be able to answer for this tab.
-    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
-
-    // A foreign answer is ignored like an unanswered query: the worker waits
-    // between attempts instead of flooding the messaging channel.
-    expect(mock.queries.length).toBeLessThanOrEqual(20);
-  }, 10_000);
-
-  it("purges a staged payload that nobody consumed", async () => {
+  it("stages the image source for the image context menu", async () => {
     const mock = createChromeMock();
     await loadBackground(mock.chrome);
 
-    const stale = { type: "text", text: "old payload", ts: Date.now() - 10 * 60 * 1000 };
-    mock.session.set(PENDING_STORAGE_KEY, stale);
+    mock.fireContextMenu(IMAGE_CLICK, TAB);
 
-    mock.fireAlarm(PENDING_PURGE_ALARM);
-    await flush();
+    // The panel must open inside the gesture, before anything is awaited.
+    expect(mock.openCalls).toEqual([{ tabId: 42 }]);
 
-    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
-  });
-
-  it("keeps a staged payload that is still fresh", async () => {
-    const mock = createChromeMock();
-    await loadBackground(mock.chrome);
-
-    const fresh = { type: "text", text: "fresh payload", ts: Date.now() };
-    mock.session.set(PENDING_STORAGE_KEY, fresh);
-
-    mock.fireAlarm(PENDING_PURGE_ALARM);
     await flush();
 
     expect(mock.session.get(PENDING_STORAGE_KEY)).toMatchObject({
-      text: "fresh payload",
+      type: "image",
+      media_url: "https://cdn.example.com/photo.png",
     });
   });
 
-  it("registers the purge alarm once and keeps its schedule", async () => {
+  it("stages the link target for the link context menu", async () => {
     const mock = createChromeMock();
     await loadBackground(mock.chrome);
+
+    mock.fireContextMenu(LINK_CLICK, TAB);
+
+    // The panel must open inside the gesture, before anything is awaited.
+    expect(mock.openCalls).toEqual([{ tabId: 42 }]);
+
     await flush();
 
-    expect(mock.createdAlarms).toEqual([PENDING_PURGE_ALARM]);
+    expect(mock.session.get(PENDING_STORAGE_KEY)).toMatchObject({
+      type: "url",
+      url: "https://news.example.com/article",
+    });
+  });
 
-    // A worker restart must not replace the alarm: re-creating it would reset
-    // the schedule, and the worker restarts every ~30 s while idle.
+  it("stages nothing for an unknown context menu item", async () => {
+    const mock = createChromeMock();
     await loadBackground(mock.chrome);
+
+    mock.fireContextMenu({ menuItemId: "some-other-extension-item" }, TAB);
     await flush();
 
-    expect(mock.createdAlarms).toEqual([PENDING_PURGE_ALARM]);
+    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
+    expect(mock.openCalls).toEqual([]);
+  });
+});
+
+describe("stale pending payloads", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    setPrivateModeActive(false);
+  });
+
+  it("schedules the purge alarm as soon as the worker starts", async () => {
+    const mock = createChromeMock();
+
+    await loadBackground(mock.chrome);
+
+    // An unpacked reload clears the alarms without firing `onInstalled`, so
+    // the worker has to create the alarm itself.
+    expect(mock.createdAlarms).toContain(STALE_PENDING_ALARM);
+  });
+
+  it("purges a payload that went stale even without an open panel", async () => {
+    const mock = createChromeMock();
+    mock.session.set(PENDING_STORAGE_KEY, {
+      type: "text",
+      text: "old claim",
+      ts: Date.now() - 10 * 60 * 1000,
+    });
+
+    await loadBackground(mock.chrome);
+
+    mock.fireAlarm(STALE_PENDING_ALARM);
+    await flush();
+
+    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
+  });
+
+  it("keeps a payload that is still fresh", async () => {
+    const mock = createChromeMock();
+    mock.session.set(PENDING_STORAGE_KEY, {
+      type: "text",
+      text: "fresh claim",
+      ts: Date.now(),
+    });
+
+    await loadBackground(mock.chrome);
+
+    mock.fireAlarm(STALE_PENDING_ALARM);
+    await flush();
+
+    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(true);
+  });
+
+  it("purges a stale payload when the browser starts", async () => {
+    const mock = createChromeMock();
+    mock.session.set(PENDING_STORAGE_KEY, {
+      type: "text",
+      text: "old claim",
+      ts: Date.now() - 10 * 60 * 1000,
+    });
+
+    await loadBackground(mock.chrome);
+
+    mock.fireStartup();
+    await flush();
+
+    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
   });
 });

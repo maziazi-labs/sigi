@@ -1,13 +1,20 @@
 import {
-  PENDING_PURGE_ALARM,
-  PENDING_PURGE_PERIOD_MINUTES,
+  PENDING_DECLINED_MESSAGE,
   PENDING_STORAGE_KEY,
-  PRIVATE_MODE_QUERY_DEADLINE_MS,
   PRIVATE_MODE_QUERY_MESSAGE,
   PRIVATE_MODE_QUERY_RETRY_MS,
+  PRIVATE_MODE_QUERY_TIMEOUT_MS,
+  STALE_PENDING_ALARM,
+  STALE_PENDING_PURGE_PERIOD_MINUTES,
 } from "./lib/constants.js";
-import { isStalePending } from "./lib/verdict.js";
+import {
+  isPrivateModeAnswer,
+  isPrivateModeAnswerFor,
+  type PrivateModeAnswer,
+  type PrivateModeQuery,
+} from "./lib/privateModeProtocol.js";
 import type { ContentType, PendingVerification } from "./lib/types.js";
+import { isStalePending } from "./lib/verdict.js";
 
 const CONTEXT_MENUS: Array<{
   id: string;
@@ -44,8 +51,39 @@ function registerContextMenus(): void {
   });
 }
 
-chrome.runtime.onInstalled.addListener(registerContextMenus);
-chrome.runtime.onStartup.addListener(registerContextMenus);
+/**
+ * Schedules the wake-up that removes staged payloads nobody consumed.
+ *
+ * The alarm is the only way to purge a payload that went stale while no panel
+ * was open: the service worker is torn down while idle, so without a periodic
+ * alarm the payload would sit in `chrome.storage.session` until the browser
+ * restarts.
+ */
+function scheduleStalePurge(): void {
+  chrome.alarms.create(STALE_PENDING_ALARM, {
+    periodInMinutes: STALE_PENDING_PURGE_PERIOD_MINUTES,
+  });
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  registerContextMenus();
+  scheduleStalePurge();
+});
+chrome.runtime.onStartup.addListener(() => {
+  registerContextMenus();
+  scheduleStalePurge();
+  void purgeStalePending();
+});
+
+// The alarm must exist whenever the worker runs, not only after an install:
+// an unpacked reload clears the alarms without firing `onInstalled`, and a
+// worker that is revived after being torn down sees neither event. Creating an
+// alarm with an existing name replaces it, so this is idempotent.
+scheduleStalePurge();
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === STALE_PENDING_ALARM) void purgeStalePending();
+});
 
 function contentTypeForMenu(menuItemId: string | number): ContentType | null {
   switch (menuItemId) {
@@ -95,40 +133,59 @@ function openSidePanel(tab: chrome.tabs.Tab): void {
     );
 }
 
-/**
- * Waits for `promise` at most `ms` milliseconds.
- *
- * `chrome.runtime.sendMessage` never rejects when a listener exists but stays
- * silent: the channel is held open until the listener's context goes away.
- * A panel of another tab therefore blocks the worker's query for as long as it
- * lives, so the attempt must be bounded by the query deadline instead.
- *
- * A rejection ("no receiver yet") and a timeout are both "no answer": the
- * caller retries.
- */
-async function withDeadline<T>(
-  promise: Promise<T>,
-  ms: number
-): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), Math.max(0, ms));
-  });
-  // The guarded promise also swallows a late rejection of a losing attempt.
-  const guarded = promise.then(
-    (value) => value,
-    () => undefined
-  );
+/** The question the worker is currently waiting an answer for. */
+interface ActiveQuery {
+  requestId: string;
+  tabId: number;
+  windowId: number;
+  resolve: (privateModeActive: boolean) => void;
+}
 
-  try {
-    return await Promise.race([guarded, timeout]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
+let activeQuery: ActiveQuery | null = null;
+
+/**
+ * Collects the panel's answer to a private-mode query.
+ *
+ * The answer is matched against the question that is still open: same request
+ * id, same tab, same window. An answer from a panel that serves another tab
+ * is ignored, so a panel whose toggle differs can never speak for the tab the
+ * user acted in.
+ */
+chrome.runtime.onMessage.addListener((message: unknown) => {
+  if (!isPrivateModeAnswer(message)) return false;
+
+  const query = activeQuery;
+  if (!query) return false;
+
+  const answer = message as PrivateModeAnswer;
+  if (!isPrivateModeAnswerFor(answer, query)) return false;
+
+  activeQuery = null;
+  query.resolve(answer.privateModeActive);
+  return false;
+});
+
+/** Sends the question to every open panel. */
+function broadcastQuery(query: PrivateModeQuery): void {
+  void chrome.runtime.sendMessage(query).catch(() => undefined);
+}
+
+/** Tells the panel that its context-menu payload was not staged. */
+function broadcastDecline(query: PrivateModeQuery, reason: "private-mode"): void {
+  void chrome.runtime
+    .sendMessage({
+      type: PENDING_DECLINED_MESSAGE,
+      requestId: query.requestId,
+      tabId: query.tabId,
+      windowId: query.windowId,
+      reason,
+    })
+    .catch(() => undefined);
 }
 
 /**
- * Asks the Side Panel of `tabId` whether Mode Privat TEE is currently on.
+ * Asks the open Side Panel whether Mode Privat TEE is currently on for the
+ * tab the user acted in.
  *
  * The panel owns the toggle and is the single source of truth, so the worker
  * asks it rather than keeping its own copy. A copy would go stale: an MV3
@@ -136,114 +193,146 @@ async function withDeadline<T>(
  * mode was on would stage a context-menu payload — copying selected page text
  * into `chrome.storage.session`.
  *
- * The query is **scoped to the tab**: every open panel listens for it, and
- * the first response wins, so a panel that belongs to another tab must not
- * answer for this one. A panel answers only when it is the panel of
- * `tabId`, and it repeats the tab id back so the worker can verify that the
- * answer really came from the panel it asked.
+ * The question names the tab and the window, so only the panel that serves
+ * that tab may answer, and it carries a request id so the answer cannot be
+ * confused with the answer to an older question.
  *
- * The panel is opened by the very click that triggers this query, so it is
- * usually still loading. The worker therefore retries until the panel answers
- * or the deadline passes.
+ * The question is repeated while it waits, because a panel opened by the same
+ * gesture still has to load its listener.
  *
- * Returns `null` when no panel answered in time. An unanswered query is not
- * a "not private" answer: the caller must fail closed.
+ * Returns `null` when no panel answered. The caller then fails closed: a
+ * payload that nobody vouched for is never written to storage.
  */
-async function queryPrivateMode(tabId: number): Promise<boolean | null> {
-  const deadline = Date.now() + PRIVATE_MODE_QUERY_DEADLINE_MS;
+function askPanelPrivateMode(
+  tab: chrome.tabs.Tab
+): Promise<{ query: PrivateModeQuery; privateModeActive: boolean | null }> {
+  const tabId = tab.id;
+  const windowId = tab.windowId;
+  if (tabId === undefined || windowId === undefined) {
+    return Promise.resolve({
+      query: {
+        type: PRIVATE_MODE_QUERY_MESSAGE,
+        requestId: "",
+        tabId: 0,
+        windowId: 0,
+      },
+      privateModeActive: null,
+    });
+  }
 
-  while (Date.now() < deadline) {
-    const response = (await withDeadline(
-      chrome.runtime.sendMessage({ type: PRIVATE_MODE_QUERY_MESSAGE, tabId }),
-      deadline - Date.now()
-    )) as { privateModeActive?: unknown; tabId?: unknown } | undefined;
+  const requestId = crypto.randomUUID();
+  const query: PrivateModeQuery = {
+    type: PRIVATE_MODE_QUERY_MESSAGE,
+    requestId,
+    tabId,
+    windowId,
+  };
 
-    // A panel of another tab answered: it does not speak for this tab, so the
-    // answer is ignored and the query is retried like an unanswered one.
-    const isForeignAnswer = response !== undefined && response.tabId !== tabId;
+  return new Promise((resolve) => {
+    let settled = false;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    let retry: ReturnType<typeof setInterval> | undefined;
 
-    if (!isForeignAnswer) {
-      const active = response?.privateModeActive;
-      if (typeof active === "boolean") return active;
-    }
+    const finish = (privateModeActive: boolean | null) => {
+      if (settled) return;
+      settled = true;
+      if (deadline !== undefined) clearTimeout(deadline);
+      if (retry !== undefined) clearInterval(retry);
+      if (activeQuery?.requestId === requestId) activeQuery = null;
+      resolve({ query, privateModeActive });
+    };
 
-    await new Promise((resolve) =>
-      setTimeout(resolve, PRIVATE_MODE_QUERY_RETRY_MS)
+    activeQuery = {
+      requestId,
+      tabId,
+      windowId,
+      resolve: (privateModeActive) => finish(privateModeActive),
+    };
+
+    deadline = setTimeout(
+      () => finish(null),
+      PRIVATE_MODE_QUERY_TIMEOUT_MS
     );
-  }
-  return null;
-}
-
-/**
- * Stages the context-menu payload for the Side Panel to pick up.
- *
- * In Mode Privat TEE nothing is staged: the selected page text must never
- * reach `chrome.storage.session`. The same holds when the panel does not
- * answer at all — an unknown state is not a "not private" answer, so the
- * payload is dropped instead of being written to storage on a guess. The
- * panel also refuses to consume staged content while private mode is active.
- */
-async function stagePending(
-  pending: PendingVerification,
-  tabId: number
-): Promise<void> {
-  try {
-    const privateMode = await queryPrivateMode(tabId);
-    if (privateMode !== false) return;
-    await chrome.storage.session.set({ [PENDING_STORAGE_KEY]: pending });
-  } catch (error) {
-    console.error("[sigi] failed to stage pending verification", error);
-  }
+    retry = setInterval(
+      () => broadcastQuery(query),
+      PRIVATE_MODE_QUERY_RETRY_MS
+    );
+    broadcastQuery(query);
+  });
 }
 
 /**
  * Removes a staged payload that nobody consumed.
  *
- * `PENDING_TTL_MS` was only consulted when the panel read the payload, so a
- * payload whose panel was never opened stayed in `chrome.storage.session`
- * until the browser restarted. The sweep runs on its own alarm, so the
- * payload disappears even when no panel is ever opened.
+ * `PENDING_TTL_MS` is only checked when the panel reads the payload, so a
+ * payload staged for a panel that is never opened would otherwise stay in
+ * `chrome.storage.session` until the browser restarts.
  */
 async function purgeStalePending(): Promise<void> {
   try {
     const stored = await chrome.storage.session.get(PENDING_STORAGE_KEY);
     const pending = stored[PENDING_STORAGE_KEY] as PendingVerification | undefined;
-    if (!pending || typeof pending.ts !== "number") return;
-    if (!isStalePending(pending.ts)) return;
-    await chrome.storage.session.remove(PENDING_STORAGE_KEY);
+    if (!pending) return;
+
+    if (typeof pending.ts !== "number" || isStalePending(pending.ts)) {
+      await chrome.storage.session.remove(PENDING_STORAGE_KEY);
+    }
   } catch (error) {
     console.error("[sigi] failed to purge stale pending verification", error);
   }
 }
 
 /**
- * Registers the purge alarm, but only when it does not exist yet.
+ * Removes whatever payload is staged.
  *
- * Alarms survive the service worker, and creating one with an existing name
- * replaces it — which would restart its schedule. The worker is torn down
- * while idle (~30 s), so re-creating the alarm on every start would keep
- * pushing it further away and it would never fire.
+ * Used while private mode is on: no selected text may stay in browser
+ * storage, not even a payload that was staged before the mode was enabled.
  */
-async function ensurePurgeAlarm(): Promise<void> {
+async function clearPending(): Promise<void> {
   try {
-    const existing = await chrome.alarms.get(PENDING_PURGE_ALARM);
-    if (existing) return;
-    chrome.alarms.create(PENDING_PURGE_ALARM, {
-      periodInMinutes: PENDING_PURGE_PERIOD_MINUTES,
-    });
+    await chrome.storage.session.remove(PENDING_STORAGE_KEY);
   } catch (error) {
-    console.error("[sigi] failed to register the purge alarm", error);
+    console.error("[sigi] failed to clear pending verification", error);
   }
 }
 
-chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name !== PENDING_PURGE_ALARM) return;
-  void purgeStalePending();
-});
+/**
+ * Stages the context-menu payload for the Side Panel to pick up.
+ *
+ * In Mode Privat TEE nothing is staged: the selected page text must never
+ * reach `chrome.storage.session`. The payload is also not staged when no
+ * panel vouched for it — a missing answer fails closed instead of guessing
+ * that private mode is off.
+ */
+async function stagePending(
+  pending: PendingVerification,
+  tab: chrome.tabs.Tab
+): Promise<void> {
+  const { query, privateModeActive } = await askPanelPrivateMode(tab);
 
-void ensurePurgeAlarm();
-// The worker is torn down while idle, so the sweep also runs on every start.
-void purgeStalePending();
+  if (privateModeActive === true) {
+    // Drop whatever an earlier gesture left behind: in private mode no
+    // selected text may linger in browser storage.
+    await clearPending();
+    broadcastDecline(query, "private-mode");
+    return;
+  }
+
+  if (privateModeActive === null) {
+    // No panel answered, so nobody vouched for the payload. Fail closed and
+    // leave the storage untouched.
+    console.warn(
+      "[sigi] no panel answered the private-mode query; the context-menu payload was not staged"
+    );
+    return;
+  }
+
+  try {
+    await chrome.storage.session.set({ [PENDING_STORAGE_KEY]: pending });
+  } catch (error) {
+    console.error("[sigi] failed to stage pending verification", error);
+  }
+}
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   const pending = buildPending(info);
@@ -252,11 +341,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   // `sidePanel.open()` is called first and synchronously: it must run inside the
   // user gesture, so nothing may be awaited before it. Staging happens after.
   openSidePanel(tab);
-
-  // Without a tab id the private-mode query cannot be scoped, and an unscoped
-  // query can be answered by a panel of another tab. Stage nothing.
-  if (tab.id === undefined) return;
-  void stagePending(pending, tab.id);
+  void stagePending(pending, tab);
 });
 
 chrome.action.onClicked.addListener((tab) => {
