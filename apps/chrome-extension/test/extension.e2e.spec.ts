@@ -296,6 +296,44 @@ test.describe("Sigi Chrome Extension (MV3)", () => {
     expect(mock.requests).toHaveLength(1);
   });
 
+  test("answers the private-mode query only for its own tab", async () => {
+    const worker = context.serviceWorkers()[0];
+    expect(worker).toBeDefined();
+
+    // The panel resolves the tab it belongs to; the worker asks about that tab.
+    const panelTabId = await panel.evaluate(async () => {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      return tabs[0]?.id ?? null;
+    });
+    expect(panelTabId).not.toBeNull();
+
+    await panel.locator(".tee input[type=checkbox]").check();
+
+    const answer = await worker!.evaluate(async (tabId) => {
+      return (await chrome.runtime.sendMessage({
+        type: "sigi:private-mode-query",
+        tabId,
+      })) as { privateModeActive?: unknown; tabId?: unknown } | undefined;
+    }, panelTabId);
+    expect(answer).toMatchObject({ privateModeActive: true, tabId: panelTabId });
+
+    // A panel of another tab stays silent: the first response wins, so a
+    // foreign answer must never be mistaken for the one the worker asked for.
+    const foreign = await worker!.evaluate(async () => {
+      const pending = chrome.runtime
+        .sendMessage({ type: "sigi:private-mode-query", tabId: 999999 })
+        .then((response) => response ?? null)
+        .catch(() => null);
+      // A silent listener keeps the channel open, so the race is bounded.
+      const silence = await Promise.race([
+        pending,
+        new Promise((resolve) => setTimeout(() => resolve("silent"), 2000)),
+      ]);
+      return silence;
+    });
+    expect(foreign).toBe("silent");
+  });
+
   test("persists a BYOK key in chrome.storage.local", async () => {
     await panel.locator(".settings summary").click();
     await panel.fill('input[type="password"]', "byok-secret-key");

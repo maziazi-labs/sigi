@@ -1,6 +1,7 @@
 import {
   PENDING_DECLINED_MESSAGE,
   PENDING_STORAGE_KEY,
+  PRIVATE_MODE_QUERY_DEADLINE_MS,
   PRIVATE_MODE_QUERY_MESSAGE,
   PRIVATE_MODE_QUERY_RETRY_MS,
   PRIVATE_MODE_QUERY_TIMEOUT_MS,
@@ -294,6 +295,7 @@ async function clearPending(): Promise<void> {
   } catch (error) {
     console.error("[sigi] failed to clear pending verification", error);
   }
+  return null;
 }
 
 /**
@@ -333,6 +335,55 @@ async function stagePending(
     console.error("[sigi] failed to stage pending verification", error);
   }
 }
+
+/**
+ * Removes a staged payload that nobody consumed.
+ *
+ * `PENDING_TTL_MS` was only consulted when the panel read the payload, so a
+ * payload whose panel was never opened stayed in `chrome.storage.session`
+ * until the browser restarted. The sweep runs on its own alarm, so the
+ * payload disappears even when no panel is ever opened.
+ */
+async function purgeStalePending(): Promise<void> {
+  try {
+    const stored = await chrome.storage.session.get(PENDING_STORAGE_KEY);
+    const pending = stored[PENDING_STORAGE_KEY] as PendingVerification | undefined;
+    if (!pending || typeof pending.ts !== "number") return;
+    if (!isStalePending(pending.ts)) return;
+    await chrome.storage.session.remove(PENDING_STORAGE_KEY);
+  } catch (error) {
+    console.error("[sigi] failed to purge stale pending verification", error);
+  }
+}
+
+/**
+ * Registers the purge alarm, but only when it does not exist yet.
+ *
+ * Alarms survive the service worker, and creating one with an existing name
+ * replaces it — which would restart its schedule. The worker is torn down
+ * while idle (~30 s), so re-creating the alarm on every start would keep
+ * pushing it further away and it would never fire.
+ */
+async function ensurePurgeAlarm(): Promise<void> {
+  try {
+    const existing = await chrome.alarms.get(PENDING_PURGE_ALARM);
+    if (existing) return;
+    chrome.alarms.create(PENDING_PURGE_ALARM, {
+      periodInMinutes: PENDING_PURGE_PERIOD_MINUTES,
+    });
+  } catch (error) {
+    console.error("[sigi] failed to register the purge alarm", error);
+  }
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name !== PENDING_PURGE_ALARM) return;
+  void purgeStalePending();
+});
+
+void ensurePurgeAlarm();
+// The worker is torn down while idle, so the sweep also runs on every start.
+void purgeStalePending();
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   const pending = buildPending(info);
