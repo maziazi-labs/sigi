@@ -1,5 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -478,6 +484,58 @@ test.describe("Sigi Chrome Extension (MV3)", () => {
       expect(entries).toContain("sidepanel.html");
     } finally {
       rmSync(zipDir, { recursive: true, force: true });
+    }
+  });
+});
+
+/** Reads every emitted script below a build directory. */
+function readEmittedScripts(dir: string): string {
+  return readdirSync(dir, { withFileTypes: true })
+    .map((entry) => {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) return readEmittedScripts(path);
+      return entry.name.endsWith(".js") ? readFileSync(path, "utf8") : "";
+    })
+    .join("\n");
+}
+
+test.describe("the origin of a build", () => {
+  test("reads the origin from a .env file and uses it in the manifest and in the bundle", async () => {
+    const mode = `e2eorigin-${process.pid}`;
+    const origin = "https://dotenv.example.com";
+    // The origin is configured through a mode-specific `.env` file, not through
+    // the shell environment: a build that only read `process.env` would ship a
+    // manifest and a bundle that call two different origins.
+    //
+    // The mode carries the process id, so two runs of the suite never share
+    // the env file or the build directory.
+    const envFile = join(EXTENSION_ROOT, `.env.${mode}.local`);
+    const outDir = join(
+      EXTENSION_ROOT,
+      `node_modules/.cache/sigi-origin-build-${process.pid}`
+    );
+
+    try {
+      writeFileSync(envFile, `VITE_SIGI_CORE_API_URL=${origin}\n`);
+
+      await build({
+        root: EXTENSION_ROOT,
+        mode,
+        logLevel: "error",
+        build: { outDir, emptyOutDir: true },
+      });
+
+      const manifest = JSON.parse(
+        readFileSync(join(outDir, "manifest.json"), "utf8")
+      ) as { host_permissions?: string[] };
+
+      // The manifest must cover the origin the bundle calls, otherwise Chrome
+      // blocks the request at runtime.
+      expect(manifest.host_permissions).toContain(`${origin}/*`);
+      expect(readEmittedScripts(outDir)).toContain(origin);
+    } finally {
+      rmSync(envFile, { force: true });
+      rmSync(outDir, { recursive: true, force: true });
     }
   });
 });
