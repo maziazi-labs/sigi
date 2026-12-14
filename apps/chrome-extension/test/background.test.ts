@@ -335,6 +335,51 @@ describe("service worker staging", () => {
     // The open call must be dispatched synchronously inside the listener.
     expect(mock.openCalls).toEqual([{ tabId: 42 }]);
   });
+
+  it("stages the image source for the image context menu", async () => {
+    const mock = createChromeMock();
+    await loadBackground(mock.chrome);
+
+    mock.fireContextMenu(IMAGE_CLICK, TAB);
+
+    // The panel must open inside the gesture, before anything is awaited.
+    expect(mock.openCalls).toEqual([{ tabId: 42 }]);
+
+    await flush();
+
+    expect(mock.session.get(PENDING_STORAGE_KEY)).toMatchObject({
+      type: "image",
+      media_url: "https://cdn.example.com/photo.png",
+    });
+  });
+
+  it("stages the link target for the link context menu", async () => {
+    const mock = createChromeMock();
+    await loadBackground(mock.chrome);
+
+    mock.fireContextMenu(LINK_CLICK, TAB);
+
+    // The panel must open inside the gesture, before anything is awaited.
+    expect(mock.openCalls).toEqual([{ tabId: 42 }]);
+
+    await flush();
+
+    expect(mock.session.get(PENDING_STORAGE_KEY)).toMatchObject({
+      type: "url",
+      url: "https://news.example.com/article",
+    });
+  });
+
+  it("stages nothing for an unknown context menu item", async () => {
+    const mock = createChromeMock();
+    await loadBackground(mock.chrome);
+
+    mock.fireContextMenu({ menuItemId: "some-other-extension-item" }, TAB);
+    await flush();
+
+    expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
+    expect(mock.openCalls).toEqual([]);
+  });
 });
 
 describe("stale pending payloads", () => {

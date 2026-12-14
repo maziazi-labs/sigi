@@ -12,6 +12,12 @@ import {
 } from "@sigi/shared-types";
 
 import { SqliteStore } from "./db/sqlite.js";
+import {
+  InvalidPayloadError,
+  handleAutoguardGroupState,
+  handleAutoguardGroupUpdate,
+  handleAutoguardScanConsume,
+} from "./autoguardRoute.js";
 import { handleMcpRequest } from "./mcpRoute.js";
 import {
   Orchestrator,
@@ -125,6 +131,12 @@ function toErrorResponse(error: unknown): {
 } {
   if (error instanceof AuthError) {
     return { status: error.status, body: errorBody(error.code, error.message) };
+  }
+  if (error instanceof InvalidPayloadError) {
+    return {
+      status: 400,
+      body: errorBody("INVALID_PAYLOAD", error.message),
+    };
   }
   if (error instanceof SsrfBlockedError) {
     return {
@@ -345,6 +357,54 @@ export function createApp(getRuntime: () => Runtime): Hono {
     } catch (error) {
       const { status, body } = toErrorResponse(error);
       return c.json(body, status as 400);
+    }
+  });
+
+  // Auto-Guard (SPEC 3.2.5): the Telegram Bot toggles the per-group opt-in
+  // flag and consumes the 15 escalated scans/group/day budget through these
+  // routes; the counters live in the `autoguard_groups` SQLite table.
+  app.get("/v1/autoguard/groups/:chatId", (c) => {
+    try {
+      const active = getRuntime();
+      const body = handleAutoguardGroupState(c, {
+        store: active.store,
+        authConfig: active.authConfig,
+        remoteAddress: remoteAddressOf(c),
+      });
+      return c.json(body, 200);
+    } catch (error) {
+      const { status, body } = toErrorResponse(error);
+      return c.json(body, status);
+    }
+  });
+
+  app.put("/v1/autoguard/groups/:chatId", async (c) => {
+    try {
+      const active = getRuntime();
+      const body = await handleAutoguardGroupUpdate(c, {
+        store: active.store,
+        authConfig: active.authConfig,
+        remoteAddress: remoteAddressOf(c),
+      });
+      return c.json(body, 200);
+    } catch (error) {
+      const { status, body } = toErrorResponse(error);
+      return c.json(body, status);
+    }
+  });
+
+  app.post("/v1/autoguard/groups/:chatId/scans", (c) => {
+    try {
+      const active = getRuntime();
+      const body = handleAutoguardScanConsume(c, {
+        store: active.store,
+        authConfig: active.authConfig,
+        remoteAddress: remoteAddressOf(c),
+      });
+      return c.json(body, 200);
+    } catch (error) {
+      const { status, body } = toErrorResponse(error);
+      return c.json(body, status);
     }
   });
 
