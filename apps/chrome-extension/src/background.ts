@@ -75,6 +75,12 @@ chrome.runtime.onStartup.addListener(() => {
   void purgeStalePending();
 });
 
+// The alarm must exist whenever the worker runs, not only after an install:
+// an unpacked reload clears the alarms without firing `onInstalled`, and a
+// worker that is revived after being torn down sees neither event. Creating an
+// alarm with an existing name replaces it, so this is idempotent.
+scheduleStalePurge();
+
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === STALE_PENDING_ALARM) void purgeStalePending();
 });

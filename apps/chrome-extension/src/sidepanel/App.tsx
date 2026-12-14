@@ -11,8 +11,8 @@ import type { PendingVerification, VerifyInput } from "../lib/types.js";
 import { formatRetryAfter, isStalePending } from "../lib/verdict.js";
 import { servesWindow } from "./panelScope.js";
 import {
+  applyTeeToggle,
   isPrivateModeActive,
-  setPrivateModeActive,
 } from "./privateModeState.js";
 import { VerdictCard } from "./VerdictCard.js";
 
@@ -251,21 +251,24 @@ export function App() {
             checked={privateModeTee}
             onChange={(event) => {
               const next = event.target.checked;
-              // Recorded before React re-renders: the service worker may ask
-              // about the toggle in this very tick, and the answer has to be
-              // the new value.
-              setPrivateModeActive(next);
-              setPrivateModeTee(next);
+              // The mirror is recorded before React re-renders: the service
+              // worker may ask about the toggle in this very tick, and the
+              // answer has to be the new value.
+              applyTeeToggle(next, {
+                setPrivateModeTee,
+                clearPending: () => {
+                  // Drop any payload staged before private mode was enabled so
+                  // no content from that selection lingers in browser storage.
+                  void chrome.storage.session
+                    .remove(PENDING_STORAGE_KEY)
+                    .catch((error: unknown) =>
+                      console.error("[sigi] failed to clear staged payload", error)
+                    );
+                },
+              });
               setPrivateModeNotice(null);
               if (next) {
                 setMode("text");
-                // Drop any payload staged before private mode was enabled so no
-                // content from that selection lingers in browser storage.
-                void chrome.storage.session
-                  .remove(PENDING_STORAGE_KEY)
-                  .catch((error: unknown) =>
-                    console.error("[sigi] failed to clear staged payload", error)
-                  );
               }
             }}
           />
@@ -419,8 +422,10 @@ export function App() {
                 type="button"
                 className="secondary"
                 onClick={() => {
-                  setPrivateModeActive(false);
-                  setPrivateModeTee(false);
+                  applyTeeToggle(false, {
+                    setPrivateModeTee,
+                    clearPending: () => undefined,
+                  });
                   void runVerification(lastInput.current as VerifyInput);
                 }}
               >

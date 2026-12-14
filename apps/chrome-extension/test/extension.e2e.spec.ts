@@ -378,7 +378,20 @@ test.describe("Sigi Chrome Extension (MV3)", () => {
   });
 
   test("answers the private-mode query with the toggle of the current tick", async () => {
-    await panel.locator(".tee input[type=checkbox]").check();
+    // The panel must answer with the toggle as it is *now*: the worker may
+    // ask about private mode in the very tick the user changed it. The
+    // synchronous recording itself is covered by `privateModeState.test.ts`;
+    // this checks that the panel really reports the new value.
+    const sameTick = await panel.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>(
+        ".tee input[type=checkbox]"
+      );
+      if (!input) throw new Error("Mode Privat TEE toggle not found");
+      input.click();
+      return window.__sigiPrivateModeActive?.();
+    });
+    expect(sameTick).toBe(true);
+
     await panel.bringToFront();
 
     const scope = await panel.evaluate(async () => {
@@ -425,10 +438,17 @@ test.describe("Sigi Chrome Extension (MV3)", () => {
   test("ships a ZIP artifact with a valid MV3 manifest", () => {
     const manifest = JSON.parse(
       readFileSync(join(DIST_DIR, "manifest.json"), "utf8")
-    ) as { manifest_version: number; background: { service_worker: string } };
+    ) as {
+      manifest_version: number;
+      background: { service_worker: string };
+      permissions: string[];
+    };
 
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.background.service_worker).toBe("background.js");
+    // The stale-payload purge only runs if the alarm permission survived the
+    // build, so a manifest regression must fail the suite.
+    expect(manifest.permissions).toContain("alarms");
     expect(readdirSync(DIST_DIR)).toContain("sidepanel.html");
     expect(readdirSync(DIST_DIR)).toContain("background.js");
 

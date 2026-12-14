@@ -59,6 +59,8 @@ interface Mock {
   openCalls: unknown[];
   /** Every message the worker broadcast. */
   broadcasts: unknown[];
+  /** Every alarm the worker created. */
+  createdAlarms: string[];
   fireContextMenu: (info: unknown, tab: unknown) => void;
   fireAlarm: (name: string) => void;
   fireStartup: () => void;
@@ -75,6 +77,7 @@ function createChromeMock(panel: Partial<PanelStub> = {}): Mock {
   const setCalls: Record<string, unknown>[] = [];
   const openCalls: unknown[] = [];
   const broadcasts: unknown[] = [];
+  const createdAlarms: string[] = [];
 
   const panelStub: PanelStub = {
     windowId: 7,
@@ -151,7 +154,9 @@ function createChromeMock(panel: Partial<PanelStub> = {}): Mock {
       },
     },
     alarms: {
-      create: () => undefined,
+      create: (name: string) => {
+        createdAlarms.push(name);
+      },
       onAlarm: {
         addListener: (fn) => {
           alarmListener = fn;
@@ -171,6 +176,7 @@ function createChromeMock(panel: Partial<PanelStub> = {}): Mock {
     setCalls,
     openCalls,
     broadcasts,
+    createdAlarms,
     fireContextMenu: (info, tab) => contextMenuListener(info, tab),
     fireAlarm: (name) => alarmListener({ name }),
     fireStartup: () => startupListener(),
@@ -284,21 +290,27 @@ describe("service worker staging", () => {
   });
 
   it("does not stage when a panel that serves another tab answers", async () => {
+    vi.useFakeTimers();
     const mock = createChromeMock({ servedTabId: 99 });
     await loadBackground(mock.chrome);
 
     mock.fireContextMenu(SELECTION_CLICK, TAB);
-    await flush();
+    // The answer of a panel for another tab is ignored, so the worker waits
+    // for the query to time out and must fail closed.
+    await vi.advanceTimersByTimeAsync(3_000);
 
     expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
   });
 
   it("does not stage when a panel in another window answers", async () => {
+    vi.useFakeTimers();
     const mock = createChromeMock({ windowId: 8 });
     await loadBackground(mock.chrome);
 
     mock.fireContextMenu(SELECTION_CLICK, TAB);
-    await flush();
+    // The answer of a panel in another window is ignored, so the worker waits
+    // for the query to time out and must fail closed.
+    await vi.advanceTimersByTimeAsync(3_000);
 
     expect(mock.session.has(PENDING_STORAGE_KEY)).toBe(false);
   });
@@ -329,6 +341,16 @@ describe("stale pending payloads", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     setPrivateModeActive(false);
+  });
+
+  it("schedules the purge alarm as soon as the worker starts", async () => {
+    const mock = createChromeMock();
+
+    await loadBackground(mock.chrome);
+
+    // An unpacked reload clears the alarms without firing `onInstalled`, so
+    // the worker has to create the alarm itself.
+    expect(mock.createdAlarms).toContain(STALE_PENDING_ALARM);
   });
 
   it("purges a payload that went stale even without an open panel", async () => {

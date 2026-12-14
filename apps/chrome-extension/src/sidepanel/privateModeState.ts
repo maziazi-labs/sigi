@@ -23,3 +23,24 @@ export function isPrivateModeActive(): boolean {
 export function setPrivateModeActive(next: boolean): void {
   privateModeActive = next;
 }
+
+/** What a toggle change does to the panel besides the mirror. */
+export interface TeeToggleEffects {
+  /** Lets React re-render the toggle. */
+  setPrivateModeTee: (next: boolean) => void;
+  /** Drops the payload that was staged before private mode was enabled. */
+  clearPending: () => void;
+}
+
+/**
+ * Applies a Mode Privat TEE toggle change.
+ *
+ * The mirror is updated first and synchronously, before React re-renders: the
+ * service worker may ask about private mode in the very tick the user changed
+ * the toggle, and the answer has to be the new value.
+ */
+export function applyTeeToggle(next: boolean, effects: TeeToggleEffects): void {
+  setPrivateModeActive(next);
+  effects.setPrivateModeTee(next);
+  if (next) effects.clearPending();
+}

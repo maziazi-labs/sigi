@@ -4,7 +4,23 @@ import { App } from "./App.js";
 import { isPrivateModeQuery } from "../lib/privateModeProtocol.js";
 import { getPanelWindowId, setPanelWindowId } from "./panelScope.js";
 import { respondToPrivateModeQuery } from "./privateModeResponder.js";
+import { isPrivateModeActive } from "./privateModeState.js";
 import "./styles.css";
+
+declare global {
+  interface Window {
+    /**
+     * Reads the Mode Privat TEE mirror of this panel.
+     *
+     * The e2e suite uses it to read the toggle in the very tick the user
+     * changed it — the guarantee the service worker relies on when it asks
+     * about private mode in the middle of a context-menu gesture.
+     */
+    __sigiPrivateModeActive?: () => boolean;
+  }
+}
+
+window.__sigiPrivateModeActive = isPrivateModeActive;
 
 void chrome.windows
   .getCurrent()
