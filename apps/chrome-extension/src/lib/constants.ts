@@ -1,12 +1,18 @@
+import { resolveApiOrigin } from "./origin.js";
+
 export const PENDING_STORAGE_KEY = "sigi_pending_verification";
 export const BYOK_STORAGE_KEY = "sigi_byok_api_key";
 
 /** Pending context-menu payloads older than this are ignored (stale panel). */
 export const PENDING_TTL_MS = 2 * 60 * 1000;
 
-/** Build-time overrides keep the checked-in manifest honest for local dev. */
-export const CORE_API_BASE_URL =
-  import.meta.env.VITE_SIGI_CORE_API_URL ?? "https://api.sigi.app";
+/**
+ * Build-time overrides keep the checked-in manifest honest for local dev.
+ *
+ * `resolveApiOrigin` reads the same values the manifest generator uses, so a
+ * `.env`-configured origin ends up in both the bundle and `host_permissions`.
+ */
+export const CORE_API_BASE_URL = resolveApiOrigin(import.meta.env);
 
 /** The public demo key is intentionally public: the server rate-limits it per IP. */
 export const PUBLIC_DEMO_API_KEY =
