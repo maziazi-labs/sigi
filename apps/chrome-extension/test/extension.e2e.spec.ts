@@ -7,15 +7,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { chromium, expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { build } from "vite";
 import type { VerdictCard } from "@sigi/shared-types";
 
-const EXTENSION_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const REPO_ROOT = dirname(dirname(EXTENSION_ROOT));
-const DIST_DIR = join(EXTENSION_ROOT, "dist");
+import {
+  DIST_DIR,
+  EXTENSION_ROOT,
+  REPO_ROOT,
+  buildExtension,
+} from "./support/extension.js";
+
 const CORE_API_URL = "**/v1/verify";
 
 /** A verdict card with all five subnet signals filled in. */
@@ -114,18 +117,6 @@ interface MockState {
   status: number;
   body: unknown;
   requests: Array<Record<string, unknown>>;
-}
-
-/** Builds the MV3 bundle so the tests load the same artifact that ships. */
-function buildExtension(): void {
-  execFileSync("pnpm", ["--filter", "@sigi/shared-types", "build"], {
-    cwd: EXTENSION_ROOT,
-    stdio: "pipe",
-  });
-  execFileSync("pnpm", ["--filter", "@sigi/chrome-extension", "build"], {
-    cwd: EXTENSION_ROOT,
-    stdio: "pipe",
-  });
 }
 
 /** Reads the entry names out of a ZIP central directory. */

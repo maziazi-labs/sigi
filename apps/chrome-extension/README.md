@@ -27,6 +27,44 @@ from the same origin, so a build against another Core API keeps the
 extension's fetch permissions in sync — Chrome blocks a request whose origin
 is not covered by a host permission.
 
+## End-to-end suite
+
+The Playwright suite runs in two modes.
+
+| Mode | Command | What it does |
+| :--- | :--- | :--- |
+| `mocked` (default) | `pnpm --filter @sigi/chrome-extension test:e2e` | The Core API is mocked inside the spec (`context.route`), so the suite is hermetic and fast. This is the mode CI runs. |
+| `live` | `pnpm --filter @sigi/chrome-extension test:e2e:live` | The suite starts a real Core API and builds the bundle against it, so the panel fetches over HTTP and the Core API spends real upstream calls. |
+
+Both modes can also be selected with the `SIGI_E2E_MODE` environment variable
+(`SIGI_E2E_MODE=live pnpm --filter @sigi/chrome-extension test:e2e`); the
+`test:e2e:live` script sets it, so it needs a POSIX shell.
+
+The live mode starts three things and cleans all of them up again, whether the
+suite passes or fails:
+
+1. **The five subnet stubs.** One local HTTP server stands in for BitMind,
+   Desearch, Trishool, Targon and Chutes. It answers with the shapes the
+   real adapters parse and counts every call, so the suite can prove that the
+   Core API really spent an upstream call. No production API key is needed.
+2. **The Core API.** The compiled `apps/core-api/dist/server.js` — the same
+   entry point the production image starts — runs against the stubs, with a
+   temporary SQLite file that is removed afterwards.
+3. **The MV3 bundle.** `vite build` runs with `VITE_SIGI_CORE_API_URL` pointing
+   at that Core API, so the bundle and the generated `host_permissions` both
+   cover the origin the suite really calls.
+
+The live mode drives the whole chain: the panel fetches the Core API over
+HTTP, the Core API runs its production code path, the service worker stages a
+context-menu payload for the panel, and the private mode leaves no trace in
+`chrome.storage.*`.
+
+Two things the live mode cannot cover locally: an **image** verification,
+because the Core API fetches the image itself and its SSRF guard blocks the
+loopback address the stub runs on, and a **native context-menu click**, which
+no automated browser can produce — the suite dispatches the event inside the
+service worker instead, so the real handler still runs.
+
 ## Data handling
 
 - Non-TEE context-menu payloads travel through `chrome.storage.session`
@@ -64,10 +102,12 @@ the verdict live in React memory only.
 
 ## Manual verification
 
-The automated suites (`pnpm --filter @sigi/chrome-extension test:e2e` and the
-vitest unit tests) cover the text and TEE flows. The steps below are the
-manual pass over every content type in a real Chrome, with the expected result
-for each. Load `dist/` unpacked from `chrome://extensions` first.
+The automated suites (`pnpm --filter @sigi/chrome-extension test:e2e` for the
+mocked mode, `pnpm --filter @sigi/chrome-extension test:e2e:live` for the live
+one, and the vitest unit tests) cover the text and TEE flows. The steps below
+are the manual pass over every content type in a real Chrome, with the
+expected result for each. Load `dist/` unpacked from `chrome://extensions`
+first.
 
 | Flow | Steps | Expected result |
 | :--- | :--- | :--- |
