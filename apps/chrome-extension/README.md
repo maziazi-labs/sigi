@@ -36,7 +36,8 @@ is not covered by a host permission.
   in storage until the browser restarts.
 - BYOK keys are stored in `chrome.storage.local` (`sigi_byok_api_key`) and sent
   as `X-API-Key`. Without a key the extension uses the shared `public_demo`
-  key, which the Core API rate-limits per IP.
+  key. Both are rate-limited by the Core API per client IP, so rotating the
+  BYOK key does not grant a fresh quota bucket.
 - Verdict sources are rendered as plain React text; anchors are restricted to
   `http:`/`https:` URLs. No HTML from the API is injected into the DOM.
 

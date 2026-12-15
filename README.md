@@ -280,14 +280,17 @@ The three tiers, the quotas, the circuit breaker, the kill-switch, the response 
 limitations are documented in [`SECURITY.md`](SECURITY.md). The short version:
 
 - every response carries the baseline security headers (CSP, HSTS, `nosniff`, frame denial);
-- `public_demo` is keyed by client IP (10/hour, 30/day), `internal_bot` by caller id, `judge_or_byok`
-  by key hash (60/hour, 300/day);
+- `public_demo` is keyed by client IP (10/hour, 30/day), `internal_bot` by caller id (10/hour,
+  30/day), and `judge_or_byok` by client IP (60/hour, 300/day) for bring-your-own-key traffic;
+- a key listed in `JUDGE_BYOK_API_KEYS` is an operator-issued secret and keeps an identity-bound
+  bucket (60/hour, 300/day), so it shares one quota across IP addresses;
 - the global daily caps of the metered subnets (BitMind 25, Desearch 200, Chutes 300, Targon 50 per
   day) bound the worst case of the whole system;
 - `SIGI_MAINTENANCE_MODE=true` answers `503` on every route except `/health` and stops the upstream
   spend within one request;
-- **known limitation:** the `judge_or_byok` tier accepts every non-empty key, so rotating a shared key
-  demotes it instead of revoking it (tracked in issue #84).
+- **decision (issue #84):** the `judge_or_byok` bucket follows the client IP for bring-your-own-key
+  traffic, so rotating the key does not mint a fresh quota bucket — the new key spends from the same
+  per-IP bucket. Rotating a shared key still demotes it instead of revoking it.
 
 ## CI/CD & releases
 

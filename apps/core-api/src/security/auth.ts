@@ -6,14 +6,25 @@ import { isIP } from "node:net";
  * - `internal_bot` trusts the server-to-server `X-Caller-Id` header (`tg:<user_id>`).
  * - `public_demo` ignores any client-supplied `X-Caller-Id` and keys rate limits
  *   strictly by `("public_demo", client_ip)`.
- * - `judge_or_byok` is keyed by `("byok", sha256(api_key))`.
+ * - `judge_or_byok` covers every other non-empty key. A key listed in
+ *   `JUDGE_BYOK_API_KEYS` is an operator-issued secret, so it keeps an
+ *   identity-bound bucket `("judge", sha256(api_key))`. Every other accepted
+ *   key is chosen by the caller (bring-your-own-key), so it is keyed by
+ *   `("byok", client_ip)`: a caller must not be able to choose which bucket
+ *   its request is counted in, otherwise rotating the key would mint a fresh
+ *   bucket on every rotation (#84).
  */
 export type AuthTier = "internal_bot" | "public_demo" | "judge_or_byok";
 
 export interface AuthConfig {
   internalBotApiKey: string;
   publicDemoApiKey: string;
-  /** Judge keys and BYOK keys share the `judge_or_byok` tier. */
+  /**
+   * Judge keys and BYOK keys share the `judge_or_byok` tier. A key listed here
+   * is an operator-issued secret and keeps an identity-bound quota bucket;
+   * every other accepted key is a caller-chosen BYOK key and is metered per
+   * client IP (#84).
+   */
   judgeByokApiKeys?: readonly string[];
   /** Number of trusted reverse proxies in front of the API (default 0). */
   trustedProxyHops?: number;
@@ -224,11 +235,28 @@ export function authenticateRequest(options: {
     };
   }
 
-  if (judgeMatch || presented.length > 0) {
+  if (judgeMatch) {
+    // A key from `JUDGE_BYOK_API_KEYS` is an operator-issued secret, so the
+    // key itself is the identity: the bucket follows the key, not the caller's
+    // address. Only the operator can put a key on that list, so this bucket
+    // cannot be minted by a caller rotating random keys.
     return {
       tier: "judge_or_byok",
-      callerId: judgeMatch ? "judge" : "byok",
-      bucketKey: `byok:${keyHash}`,
+      callerId: "judge",
+      bucketKey: `judge:${keyHash}`,
+      keyHash,
+      clientIp,
+    };
+  }
+
+  if (presented.length > 0) {
+    // Bring-your-own-key: the caller chooses the key, so the key must not
+    // choose the bucket. The bucket follows the client IP, which is what makes
+    // rotating the key useless for escaping the quota (#84).
+    return {
+      tier: "judge_or_byok",
+      callerId: "byok",
+      bucketKey: `byok:${clientIp}`,
       keyHash,
       clientIp,
     };
