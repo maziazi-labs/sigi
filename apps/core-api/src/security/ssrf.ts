@@ -39,9 +39,18 @@ export class UnsupportedMediaTypeError extends Error {
   }
 }
 
+/**
+ * Raised when the media could not be fetched: the upstream refused the
+ * request, the answer was not an image, or the transfer timed out.
+ *
+ * The status is `422 Unprocessable Entity`: the request itself is
+ * well-formed, but the media it points at cannot be processed, so the client
+ * has to supply another source. A `5xx` would tell the caller that the server
+ * is broken, which is exactly the confusion issue #88 removes.
+ */
 export class MediaFetchError extends Error {
   readonly code = "MEDIA_FETCH_FAILED";
-  readonly status = 502;
+  readonly status = 422;
 
   constructor(message: string) {
     super(message);
@@ -357,6 +366,43 @@ function headerValue(
   return Array.isArray(value) ? value[0] : value;
 }
 
+/** Walks the `cause` chain of an error and returns the first typed cause. */
+function findTypedCause<T extends Error>(
+  error: unknown,
+  type: new (...args: never[]) => T
+): T | null {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
+    if (current instanceof type) return current;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return null;
+}
+
+/**
+ * Maps a transport failure of the media fetch onto the typed
+ * `MEDIA_FETCH_FAILED` error.
+ *
+ * Without this, a refused upstream or a timeout escapes as an untyped
+ * exception and the Core API answers the generic `500 INTERNAL_ERROR`
+ * (issue #88). The errors the fetch raises on purpose keep their own type,
+ * so an SSRF block stays a `403 SSRF_BLOCKED`.
+ */
+function toMediaFetchError(error: unknown): Error {
+  if (
+    error instanceof MediaFetchError ||
+    error instanceof SsrfBlockedError ||
+    error instanceof MediaTooLargeError ||
+    error instanceof UnsupportedMediaTypeError
+  ) {
+    return error;
+  }
+  const blocked = findTypedCause(error, SsrfBlockedError);
+  if (blocked) return blocked;
+  const message = error instanceof Error ? error.message : String(error);
+  return new MediaFetchError(`Media fetch failed: ${message}`);
+}
+
 /**
  * Fetch an image with an IP-pinned DNS lookup applied on every redirect hop,
  * a 3-redirect ceiling, a streaming byte cap, and magic-byte verification.
@@ -438,6 +484,8 @@ export async function fetchImageSafely(
         redirects,
       };
     }
+  } catch (error) {
+    throw toMediaFetchError(error);
   } finally {
     await dispatcher.close();
   }

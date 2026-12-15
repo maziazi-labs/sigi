@@ -44,6 +44,7 @@ import {
   type MeteredSubnetId,
 } from "./security/rateLimit.js";
 import {
+  MediaFetchError,
   MediaTooLargeError,
   SsrfBlockedError,
   UnsupportedMediaTypeError,
@@ -159,6 +160,12 @@ function toErrorResponse(error: unknown): {
     return {
       status: 415,
       body: errorBody("UNSUPPORTED_MEDIA_TYPE", error.message),
+    };
+  }
+  if (error instanceof MediaFetchError) {
+    return {
+      status: error.status,
+      body: errorBody("MEDIA_FETCH_FAILED", error.message),
     };
   }
   if (error instanceof PrivateTeeTextOnlyError) {
