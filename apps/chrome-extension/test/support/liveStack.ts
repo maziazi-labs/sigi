@@ -305,6 +305,16 @@ export async function startLiveStack(): Promise<LiveStack> {
 
   const logs = () => output;
 
+  // An interrupted test run must not leave the Core API behind. The handlers
+  // are declared before `stop` uses them, so the cleanup never runs into a
+  // binding that is not initialised yet.
+  const onExit = () => {
+    if (child.exitCode === null) child.kill("SIGKILL");
+  };
+  const onSignal = () => {
+    if (child.exitCode === null) child.kill("SIGTERM");
+  };
+
   let stopped = false;
   const stop = async (): Promise<void> => {
     if (stopped) return;
@@ -339,13 +349,6 @@ export async function startLiveStack(): Promise<LiveStack> {
     rmSync(tempDir, { recursive: true, force: true });
   };
 
-  // An interrupted test run must not leave the Core API behind.
-  const onExit = () => {
-    if (child.exitCode === null) child.kill("SIGKILL");
-  };
-  const onSignal = () => {
-    if (child.exitCode === null) child.kill("SIGTERM");
-  };
   process.once("exit", onExit);
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
