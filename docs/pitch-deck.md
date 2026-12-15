@@ -16,7 +16,7 @@ Every number in this deck is measured and reproducible from this repository:
 
 *Subtitle:* One verdict, three surfaces, five subnets, one API.
 
-*Footer:* `github.com/maziazi-labs/sigi` · [t.me/SigiBot](https://t.me/SigiBot) ·
+*Footer:* `github.com/maziazi-labs/sigi` · [t.me/SigiVerifyBot](https://t.me/SigiVerifyBot) ·
 [sigi-web.maziazi.workers.dev](https://sigi-web.maziazi.workers.dev/)
 
 **Say:** "Everyone here knows what a subnet is. The question is what you build *on top* of five of
@@ -103,8 +103,8 @@ That is why the demo is three shots of the same verdict, not three products."
 
 ## Slide 6 — Product 1: Telegram (30 seconds to the first verdict)
 
-- Forward a text, a claim or an image to [@SigiBot](https://t.me/SigiBot) → Verdict Card in a DM.
-- Reply `@SigiBot` in a group → the card lands in place.
+- Forward a text, a claim or an image to [@SigiVerifyBot](https://t.me/SigiVerifyBot) → Verdict Card in a DM.
+- Reply `@SigiVerifyBot` in a group → the card lands in place.
 - Auto-Guard for group admins (`/autoguard on`).
 
 *Say:* "The surface people already live in. No install, no account, no app."
@@ -210,7 +210,7 @@ Remote MCP · measured benchmark suite · live pentest, cross-product E2E dry-ru
 - Bittensor subnet credits and compute for the live run (SN34 image forensics, SN22 evidence, SN23
   intent, SN4 TEE, SN64 synthesis).
 - Introductions to media, trust & safety and AI-assistant teams.
-- Judges: try [@SigiBot](https://t.me/SigiBot), the extension ZIP, or `npx -y @sigi/mcp`.
+- Judges: try [@SigiVerifyBot](https://t.me/SigiVerifyBot), the extension ZIP, or `npx -y @sigi/mcp`.
 
 **Contact:** `github.com/maziazi-labs/sigi` · Apache-2.0
 

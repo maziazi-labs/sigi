@@ -15,7 +15,7 @@ for 3:20.
 
 | # | Check | Command / place |
 | :--- | :--- | :--- |
-| 1 | The bot answers | open `t.me/SigiBot`, press **Start**, send one word — it must answer |
+| 1 | The bot answers | open `t.me/SigiVerifyBot`, press **Start**, send one word — it must answer |
 | 2 | The Core API is published | `curl -sS -o /dev/null -w '%{http_code}\n' https://api.sigi.app/health` → `200` |
 | 3 | The extension ZIP is downloadable | [releases](https://github.com/maziazi-labs/sigi/releases) → `sigi-extension-v*.zip` present |
 | 4 | The extension is loaded | `chrome://extensions` → the Sigi entry is on, Side Panel opens |
@@ -49,7 +49,7 @@ for 3:20.
 ## Shot 2 — what Sigi is (0:20 – 0:45)
 
 **On screen:** the web portal home page, scrolling to the three install buttons
-([t.me/SigiBot](https://t.me/SigiBot), the extension ZIP, `npx -y @sigi/mcp`).
+([t.me/SigiVerifyBot](https://t.me/SigiVerifyBot), the extension ZIP, `npx -y @sigi/mcp`).
 
 **Narrator:**
 > "Sigi is a truth and verification layer. One Core API asks five Bittensor subnets what they can prove
@@ -62,7 +62,7 @@ for 3:20.
 
 ## Shot 3 — Telegram Bot: the scam claim (0:45 – 1:25)
 
-**On screen:** Telegram, DM with `@SigiBot`. Send the recycled scam text. The Verdict Card appears.
+**On screen:** Telegram, DM with `@SigiVerifyBot`. Send the recycled scam text. The Verdict Card appears.
 
 **Narrator:**
 > "Forward a recycled giveaway claim to the bot. In under two seconds the card comes back with a trust

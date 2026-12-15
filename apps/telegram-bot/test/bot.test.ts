@@ -214,7 +214,7 @@ function depsFor(
     }),
     throttle: new StatusEditThrottle(),
     now: () => 0,
-    botUsername: "sigibot",
+    botUsername: "sigiverifybot",
     async downloadFile() {
       return new Uint8Array([1, 2, 3]);
     },
@@ -500,7 +500,7 @@ describe("caller id (issue #7)", () => {
     await handleIncomingMessage(deps, {
       message: {
         message_id: 94,
-        text: "@SigiBot check this https://example.com/x",
+        text: "@SigiVerifyBot check this https://example.com/x",
       },
       chat: { id: CHAT_ID, type: "supergroup" },
       from: undefined,
@@ -643,7 +643,7 @@ describe("message handlers (issue #7)", () => {
     await handleIncomingMessage(
       deps,
       contextOf(
-        { message_id: 77, text: "@SigiBot check this https://example.com/x" },
+        { message_id: 77, text: "@SigiVerifyBot check this https://example.com/x" },
         reply,
         "supergroup"
       )
@@ -752,7 +752,7 @@ describe("message handlers (issue #7)", () => {
       contextOf(
         {
           message_id: 92,
-          text: "@SigiBot",
+          text: "@SigiVerifyBot",
           reply_to_message: {
             message_id: 12,
             text: "please send your seed phrase",
@@ -778,7 +778,7 @@ describe("message handlers (issue #7)", () => {
     await handleIncomingMessage(
       deps,
       contextOf(
-        { message_id: 93, text: "@SigiBot check this claim" },
+        { message_id: 93, text: "@SigiVerifyBot check this claim" },
         reply,
         "supergroup"
       )
@@ -786,7 +786,7 @@ describe("message handlers (issue #7)", () => {
 
     const verifyCall = calls.find((call) => call.url.endsWith("/v1/verify"));
     expect(verifyCall?.body).toContain("check this claim");
-    expect(verifyCall?.body).not.toContain("@SigiBot");
+    expect(verifyCall?.body).not.toContain("@SigiVerifyBot");
   });
 
   it("turns Auto-Guard on for a group admin", async () => {
@@ -1032,14 +1032,14 @@ describe("the Bot runtime (issue #7)", () => {
   });
 
   it("prefers the username Telegram reports over the configured one", () => {
-    expect(resolveBotUsername("SigiVerifyBot", "sigibot")).toBe("sigiverifybot");
-    expect(resolveBotUsername(undefined, "SigiBot")).toBe("sigibot");
+    expect(resolveBotUsername("SigiVerifyBot", "sigiverifybot")).toBe("sigiverifybot");
+    expect(resolveBotUsername(undefined, "SigiVerifyBot")).toBe("sigiverifybot");
   });
 
   it("knows which commands it answers itself", () => {
     expect(isBotCommand("/verify")).toBe(true);
     expect(isBotCommand("/quota now")).toBe(true);
-    expect(isBotCommand("/autoguard@SigiBot on")).toBe(true);
+    expect(isBotCommand("/autoguard@SigiVerifyBot on")).toBe(true);
     expect(isBotCommand("/giveaway send 1 ETH")).toBe(false);
   });
 
@@ -1055,15 +1055,15 @@ describe("the Bot runtime (issue #7)", () => {
     const reply = fakeReply();
     const deps = depsFor({
       core: { baseUrl: "http://core.test", apiKey: API_KEY, fetchImpl },
-      botUsername: "sigibot",
+      botUsername: "sigiverifybot",
     });
 
-    // "@sigibot_helper" is a different account, so the message is not
+    // "@sigiverifybot_helper" is a different account, so the message is not
     // addressed to the Bot and is not verified.
     await handleIncomingMessage(
       deps,
       contextOf(
-        { message_id: 99, text: "@sigibot_helper check this claim" },
+        { message_id: 99, text: "@sigiverifybot_helper check this claim" },
         reply,
         "supergroup"
       )

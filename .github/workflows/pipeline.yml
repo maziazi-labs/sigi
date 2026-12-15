@@ -98,10 +98,12 @@ jobs:
               - 'apps/web/**'
               - '.github/workflows/pipeline.yml'
             # The production deploy must only fire when the site itself
-            # changed. A workflow-only commit re-runs the `web` job (so the
-            # new steps are exercised) but must not publish an unchanged site.
+            # changed, or when the deploy configuration itself changed: a
+            # change to the workflow has to re-run the job it configures,
+            # otherwise the new steps are never exercised.
             web_deploy:
               - 'apps/web/**'
+              - '.github/workflows/pipeline.yml'
 
   workspace:
     name: workspace
@@ -218,6 +220,13 @@ jobs:
       working-directory: apps/web
       container-image: mirror.gcr.io/library/node:22-bookworm-slim
       build-command: npm install && npm run build
+      # The smoke test runs against the URL that wrangler reports for this
+      # deploy, so the job verifies the site that was just published. The
+      # live Core API is checked by the `smoke` job, which switches its
+      # health check on as soon as the repository variable
+      # SIGI_CORE_API_HEALTH_URL holds the production health URL
+      # (https://api.sigi.app/health, issue #82).
+      health-url: ""
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

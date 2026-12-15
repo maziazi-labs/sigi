@@ -27,7 +27,7 @@ import {
 } from "./media.js";
 
 /**
- * @SigiBot — the Telegram surface (issue #7).
+ * @SigiVerifyBot — the Telegram surface (issue #7).
  *
  * The Bot never decides anything on its own: it forwards the content to
  * the Core API with the `internal_bot` credentials (`X-API-Key` plus
@@ -39,7 +39,11 @@ import {
 const token = process.env.TELEGRAM_BOT_TOKEN;
 const coreApiUrl = process.env.CORE_API_URL ?? "http://localhost:8787";
 const internalBotApiKey = process.env.INTERNAL_BOT_API_KEY ?? "";
-const botUsername = (process.env.TELEGRAM_BOT_USERNAME ?? "SigiBot").toLowerCase();
+// The fallback is the handle we own. Telegram reports the live handle on
+// startup, so a stale `TELEGRAM_BOT_USERNAME` only affects the fallback.
+const botUsername = (
+  process.env.TELEGRAM_BOT_USERNAME ?? "SigiVerifyBot"
+).toLowerCase();
 
 /** Telegram's own limit for an in-place edit (SPEC 4). */
 export const MIN_EDIT_INTERVAL_MS = 2500;
@@ -701,8 +705,8 @@ function escapeRegExp(value: string): string {
 /**
  * The pattern that matches a mention of the Bot.
  *
- * The username must not be part of a longer word (`@sigibot` is not
- * `@sigibot_helper`) and must not be preceded by a word character, so an
+ * The username must not be part of a longer word (`@sigiverifybot` is not
+ * `@sigiverifybot_helper`) and must not be preceded by a word character, so an
  * e-mail address does not address the Bot.
  */
 function mentionPattern(username: string): RegExp {
@@ -733,7 +737,7 @@ function isReplyToBot(message: SigiMessage, username: string): boolean {
 /**
  * Picks what a group message asks for.
  *
- * A message that only mentions the Bot (`@SigiBot` as a reply) asks about
+ * A message that only mentions the Bot (`@SigiVerifyBot` as a reply) asks about
  * the message it replies to; a message that carries content of its own is
  * verified on that content.
  */
@@ -967,9 +971,14 @@ export function createBot(botToken: string, options: SigiBotOptions = {}) {
   });
 
   bot.command("start", async (ctx) => {
+    // The handle Telegram reports wins over the configured one, so the
+    // welcome message never names a handle the Bot does not answer to.
+    // `bot.botInfo` is filled by `bot.init()` before the first update
+    // arrives, so the welcome message needs no extra round trip.
+    const mention = `@${bot.botInfo?.username ?? (await resolveUsername())}`;
     await ctx.reply(
       "Sigi verifies images, text claims, and links using 5 Bittensor subnets.\n" +
-        "Send me any image, text, or URL here, or reply with @SigiBot in a group."
+        `Send me any image, text, or URL here, or reply with ${mention} in a group.`
     );
   });
 

@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StatusEditThrottle, createBot } from "../src/bot.js";
 
 const BOT_TOKEN = "123456:test-token";
-const BOT_USERNAME = "SigiBot";
+const BOT_USERNAME = "SigiVerifyBot";
 const API_KEY = "internal_bot";
 
 const DM_CHAT_ID = 4242;
