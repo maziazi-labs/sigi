@@ -177,7 +177,7 @@ one of the three that answers 'is this claim true', on the surfaces where claims
 | Tier | Who | Quota | Unit economics |
 | :--- | :--- | :--- | :--- |
 | **Free — `public_demo`** | anyone, from the web portal and the Bot | 10 / hour, 30 / day per IP | capped by the global per-subnet daily caps (25 BitMind, 200 Desearch, 50 Targon, 300 Chutes per day) |
-| **Pro — `judge_or_byok`** | bring your own subnet key, or a paid key | 60 / hour, 300 / day per key | the customer pays the subnet, we charge for orchestration, caching and the private path |
+| **Pro — `judge_or_byok`** | bring your own subnet key, or a paid key | 60 / hour, 300 / day per client IP (per key for an operator-issued key) | the customer pays the subnet, we charge for orchestration, caching and the private path |
 | **Team — `internal_bot`** | teams and bot operators, per caller id | 10 / hour, 30 / day per caller | per-seat, with the shared demo key removed from the path |
 
 **Unit economics:** the demo tier is bounded by the global daily caps (a hard ceiling of a few dollars
