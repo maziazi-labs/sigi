@@ -14,7 +14,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorResponseSchema } from "@sigi/shared-types";
 
-const upstream = vi.hoisted(() => ({ status: 403 }));
+const upstream = vi.hoisted(() => ({
+  message: "Upstream returned HTTP 403",
+}));
 
 vi.mock("../src/security/ssrf.js", async (importOriginal) => {
   const actual =
@@ -22,9 +24,7 @@ vi.mock("../src/security/ssrf.js", async (importOriginal) => {
   return {
     ...actual,
     fetchImageSafely: vi.fn(async () => {
-      throw new actual.MediaFetchError(
-        `Upstream returned HTTP ${upstream.status}`
-      );
+      throw new actual.MediaFetchError(upstream.message);
     }),
   };
 });
@@ -105,7 +105,7 @@ describe("a failing media fetch answers with a typed error (issue #88)", () => {
   }
 
   it("answers 422 MEDIA_FETCH_FAILED when the upstream refuses the fetch", async () => {
-    upstream.status = 403;
+    upstream.message = "Upstream returned HTTP 403";
 
     const response = await verifyImage();
     const body = await response.json();
@@ -114,11 +114,12 @@ describe("a failing media fetch answers with a typed error (issue #88)", () => {
     expect(response.status).not.toBe(500);
     expect(body.error.code).toBe("MEDIA_FETCH_FAILED");
     expect(body.error.code).not.toBe("INTERNAL_ERROR");
+    expect(body.error.message).toBe("Upstream returned HTTP 403");
     expect(ErrorResponseSchema.safeParse(body).success).toBe(true);
   });
 
   it("answers 422 MEDIA_FETCH_FAILED when the upstream has no such media", async () => {
-    upstream.status = 404;
+    upstream.message = "Upstream returned HTTP 404";
 
     const response = await verifyImage();
     const body = await response.json();
@@ -129,13 +130,14 @@ describe("a failing media fetch answers with a typed error (issue #88)", () => {
   });
 
   it("answers 422 MEDIA_FETCH_FAILED when the upstream times out", async () => {
-    upstream.status = 408;
+    upstream.message = "Media fetch failed: Headers Timeout Error";
 
     const response = await verifyImage();
     const body = await response.json();
 
     expect(response.status).toBe(422);
     expect(body.error.code).toBe("MEDIA_FETCH_FAILED");
+    expect(body.error.message).toBe("Media fetch failed: Headers Timeout Error");
     expect(ErrorResponseSchema.safeParse(body).success).toBe(true);
   });
 });

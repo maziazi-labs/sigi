@@ -52,8 +52,8 @@ export class MediaFetchError extends Error {
   readonly code = "MEDIA_FETCH_FAILED";
   readonly status = 422;
 
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "MediaFetchError";
   }
 }
@@ -400,7 +400,9 @@ function toMediaFetchError(error: unknown): Error {
   const blocked = findTypedCause(error, SsrfBlockedError);
   if (blocked) return blocked;
   const message = error instanceof Error ? error.message : String(error);
-  return new MediaFetchError(`Media fetch failed: ${message}`);
+  // The original failure stays in the `cause`, so the root error is not lost
+  // for whoever inspects it.
+  return new MediaFetchError(`Media fetch failed: ${message}`, { cause: error });
 }
 
 /**
