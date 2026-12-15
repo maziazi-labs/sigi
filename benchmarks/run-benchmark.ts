@@ -51,10 +51,11 @@
  *
  * `BENCH_ROTATE_IP` and `BENCH_KEY_COUNT` exist because the quota tiers are
  * narrow: the public_demo tier allows 10 requests per hour per client IP, and
- * the judge_or_byok tier allows 60 per hour per key. The suite sends 81
- * requests, so without spreading them the run is truncated by
- * `QUOTA_EXCEEDED`. Both are on by default and the report states them. Point
- * this only at a deployment you own.
+ * the judge_or_byok tier allows 60 per hour per client IP for bring-your-own-key
+ * traffic (issue #84). The suite sends 81 requests, so without spreading them
+ * over several client addresses the run is truncated by `QUOTA_EXCEEDED`. Both
+ * are on by default and the report states them. Point this only at a
+ * deployment you own.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -103,15 +104,20 @@ const ROTATE_IP = process.env.BENCH_ROTATE_IP !== "0";
  * Number of distinct API keys the run spreads its requests over.
  *
  * The `public_demo` tier allows 10 requests per hour per client IP and the
- * `judge_or_byok` tier allows 60 per hour per key, so a suite of 81 requests
- * exceeds both unless it is spread over several buckets. The runner therefore
- * derives `BENCH_KEY_COUNT` keys from `CORE_API_KEY` and cycles through them.
+ * `judge_or_byok` tier allows 60 per hour per client IP for bring-your-own-key
+ * traffic, so a suite of 81 requests exceeds both unless it is spread over
+ * several buckets. The runner therefore derives `BENCH_KEY_COUNT` keys from
+ * `CORE_API_KEY` and cycles through them.
  *
  * The derived keys are used instead of `CORE_API_KEY` itself, because a
  * public_demo key is metered per client IP and therefore cannot be spread.
  * A derived key falls into the `judge_or_byok` tier, which this codebase
  * grants to any non-empty key that is neither the internal nor the public
  * demo key.
+ *
+ * Since issue #84 the `judge_or_byok` tier is metered per client IP as well,
+ * so rotating the key no longer buys a fresh bucket: the run relies on
+ * `BENCH_ROTATE_IP` to spread the requests over distinct client addresses.
  */
 const KEY_COUNT = Math.max(1, Number(process.env.BENCH_KEY_COUNT ?? 3));
 const KEYS: string[] =

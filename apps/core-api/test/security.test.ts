@@ -156,22 +156,79 @@ describe("auth (3-tier, timing-safe, anti-spoofing)", () => {
     ).toThrow(AuthError);
   });
 
-  it("judge keys and BYOK keys use the byok:<sha256> bucket", () => {
+  it("binds judge keys to their identity and BYOK keys to the client IP", () => {
     const judge = authenticateRequest({
       config: AUTH_CONFIG,
+      remoteAddress: "203.0.113.10",
       headers: { "x-api-key": "judge-secret-key" },
     });
     expect(judge.tier).toBe("judge_or_byok");
     expect(judge.callerId).toBe("judge");
-    expect(judge.bucketKey).toBe(`byok:${hashApiKey("judge-secret-key")}`);
+    expect(judge.bucketKey).toBe(`judge:${hashApiKey("judge-secret-key")}`);
 
+    // The BYOK key is the caller's own upstream key. It is metered by client
+    // IP, not by key hash, so rotating it cannot mint a new bucket.
     const byok = authenticateRequest({
       config: AUTH_CONFIG,
+      remoteAddress: "203.0.113.10",
       headers: { "x-api-key": "my-own-upstream-key" },
     });
     expect(byok.tier).toBe("judge_or_byok");
     expect(byok.callerId).toBe("byok");
-    expect(byok.bucketKey).toBe(`byok:${hashApiKey("my-own-upstream-key")}`);
+    expect(byok.bucketKey).toBe("byok:203.0.113.10");
+  });
+
+  it("keeps one BYOK bucket per client IP, so rotating the key cannot mint a new one", () => {
+    const bucketFor = (apiKey: string) =>
+      authenticateRequest({
+        config: AUTH_CONFIG,
+        remoteAddress: "203.0.113.10",
+        headers: { "x-api-key": apiKey },
+      }).bucketKey;
+
+    const first = bucketFor("random-key-1");
+    const second = bucketFor("random-key-2");
+    const third = bucketFor("random-key-3");
+
+    expect(first).toBe("byok:203.0.113.10");
+    expect(second).toBe(first);
+    expect(third).toBe(first);
+    expect(new Set([first, second, third]).size).toBe(1);
+  });
+
+  it("gives different client IPs different BYOK buckets, proxy hop included", () => {
+    const proxyConfig: AuthConfig = { ...AUTH_CONFIG, trustedProxyHops: 1 };
+
+    const first = authenticateRequest({
+      config: proxyConfig,
+      remoteAddress: "10.0.0.5",
+      headers: {
+        "x-api-key": "random-key-1",
+        "x-forwarded-for": "198.51.100.9",
+      },
+    });
+    const second = authenticateRequest({
+      config: proxyConfig,
+      remoteAddress: "10.0.0.5",
+      headers: {
+        "x-api-key": "random-key-2",
+        "x-forwarded-for": "198.51.100.10",
+      },
+    });
+    // Same client IP behind the trusted proxy, different key: same bucket.
+    const sameIp = authenticateRequest({
+      config: proxyConfig,
+      remoteAddress: "10.0.0.5",
+      headers: {
+        "x-api-key": "random-key-3",
+        "x-forwarded-for": "198.51.100.9",
+      },
+    });
+
+    expect(first.bucketKey).toBe("byok:198.51.100.9");
+    expect(second.bucketKey).toBe("byok:198.51.100.10");
+    expect(first.bucketKey).not.toBe(second.bucketKey);
+    expect(sameIp.bucketKey).toBe(first.bucketKey);
   });
 
   it("rejects missing and invalid keys", () => {
@@ -700,13 +757,42 @@ describe("personal rate limits", () => {
     const limiter = new RateLimiter({ store, now: clock.now });
     const bucket = {
       tier: "judge_or_byok" as const,
-      bucketKey: `byok:${hashApiKey("judge-key")}`,
+      bucketKey: "byok:203.0.113.10",
     };
 
     for (let index = 0; index < 60; index += 1) {
       limiter.consume(bucket);
     }
     expect(() => limiter.consume(bucket)).toThrowError(
+      expect.objectContaining({ code: "QUOTA_EXCEEDED", scope: "hourly" })
+    );
+  });
+
+  it("cannot exceed the judge_or_byok limit by rotating BYOK keys from one IP", () => {
+    const clock = makeClock();
+    const store = new InMemoryQuotaStore();
+    const limiter = new RateLimiter({ store, now: clock.now });
+    const keys = ["rotated-key-1", "rotated-key-2", "rotated-key-3"];
+
+    // Every rotated key from the same client IP resolves to the same bucket,
+    // so the tier limit is spent by the first key.
+    for (let index = 0; index < 60; index += 1) {
+      const auth = authenticateRequest({
+        config: AUTH_CONFIG,
+        remoteAddress: "203.0.113.10",
+        headers: { "x-api-key": keys[index % keys.length] },
+      });
+      limiter.consume({ tier: auth.tier, bucketKey: auth.bucketKey });
+    }
+
+    const rotated = authenticateRequest({
+      config: AUTH_CONFIG,
+      remoteAddress: "203.0.113.10",
+      headers: { "x-api-key": "rotated-key-4" },
+    });
+    expect(() =>
+      limiter.consume({ tier: rotated.tier, bucketKey: rotated.bucketKey })
+    ).toThrowError(
       expect.objectContaining({ code: "QUOTA_EXCEEDED", scope: "hourly" })
     );
   });
