@@ -253,6 +253,15 @@ export interface LiveStack {
  * not a test double of it.
  */
 export async function startLiveStack(): Promise<LiveStack> {
+  // The Core API runs from its compiled output, so the packages it imports
+  // have to exist before the process is spawned — otherwise a checkout that
+  // was never built cannot start the live mode at all.
+  buildSharedTypes();
+  execFileSync("pnpm", ["--filter", "@sigi/core-api", "build"], {
+    cwd: EXTENSION_ROOT,
+    stdio: "pipe",
+  });
+
   const stub = await startSubnetStub();
   const tempDir = mkdtempSync(join(tmpdir(), "sigi-live-core-"));
   const port = await findFreePort();
@@ -342,12 +351,6 @@ export async function startLiveStack(): Promise<LiveStack> {
   process.once("SIGTERM", onSignal);
 
   try {
-    buildSharedTypes();
-    execFileSync("pnpm", ["--filter", "@sigi/core-api", "build"], {
-      cwd: EXTENSION_ROOT,
-      stdio: "pipe",
-    });
-
     await waitForHealth(coreApiUrl, child, logs);
 
     // The bundle has to call the Core API that is actually running, so the

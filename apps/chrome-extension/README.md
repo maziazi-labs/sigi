@@ -47,12 +47,15 @@ suite passes or fails:
    Desearch, Trishool, Targon and Chutes. It answers with the shapes the
    real adapters parse and counts every call, so the suite can prove that the
    Core API really spent an upstream call. No production API key is needed.
-2. **The Core API.** The compiled `apps/core-api/dist/server.js` — the same
-   entry point the production image starts — runs against the stubs, with a
-   temporary SQLite file that is removed afterwards.
+2. **The Core API.** The live mode builds the packages it needs and starts the
+   compiled `apps/core-api/dist/server.js` — the same entry point the
+   production image starts — against the stubs, with a temporary SQLite file
+   that is removed afterwards.
 3. **The MV3 bundle.** `vite build` runs with `VITE_SIGI_CORE_API_URL` pointing
    at that Core API, so the bundle and the generated `host_permissions` both
-   cover the origin the suite really calls.
+   cover the origin the suite really calls. The bundle that is left in `dist/`
+   is therefore built against the local Core API — rebuild it before packaging
+   a release.
 
 The live mode drives the whole chain: the panel fetches the Core API over
 HTTP, the Core API runs its production code path, the service worker stages a
