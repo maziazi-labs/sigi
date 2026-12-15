@@ -66,6 +66,16 @@ describe("ErrorResponseSchema", () => {
     });
     expect(res.success).toBe(true);
   });
+
+  it("accepts the MEDIA_FETCH_FAILED code", () => {
+    const res = ErrorResponseSchema.safeParse({
+      error: {
+        code: "MEDIA_FETCH_FAILED",
+        message: "Upstream returned HTTP 403",
+      },
+    });
+    expect(res.success).toBe(true);
+  });
 });
 
 describe("QuotaResponseSchema", () => {

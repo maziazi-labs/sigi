@@ -42,6 +42,7 @@ import {
   FETCH_TIMEOUT_MS,
   MAX_MEDIA_BYTES,
   MAX_REDIRECTS,
+  MediaFetchError,
   MediaTooLargeError,
   SsrfBlockedError,
   UnsupportedMediaTypeError,
@@ -604,6 +605,65 @@ describe("SSRF streaming fetch integration", () => {
       expect(result.mimeType).toBe("image/png");
       expect(result.bytes.equals(png)).toBe(true);
       expect(result.redirects).toBe(0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("maps an upstream refusal onto the typed MEDIA_FETCH_FAILED error", async () => {
+    const server = await startServer((_req, res) => {
+      res.writeHead(403);
+      res.end();
+    });
+
+    try {
+      const url = `http://ok.test:${server.port}/refused.jpg`;
+      await expect(
+        fetchImageSafely(url, { resolver: testResolver("ok.test") })
+      ).rejects.toThrowError(
+        expect.objectContaining({ code: "MEDIA_FETCH_FAILED", status: 422 })
+      );
+      await expect(
+        fetchImageSafely(url, { resolver: testResolver("ok.test") })
+      ).rejects.toBeInstanceOf(MediaFetchError);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("maps a missing upstream media onto the typed MEDIA_FETCH_FAILED error", async () => {
+    const server = await startServer((_req, res) => {
+      res.writeHead(404);
+      res.end();
+    });
+
+    try {
+      const url = `http://ok.test:${server.port}/missing.jpg`;
+      await expect(
+        fetchImageSafely(url, { resolver: testResolver("ok.test") })
+      ).rejects.toThrowError(
+        expect.objectContaining({ code: "MEDIA_FETCH_FAILED", status: 422 })
+      );
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("maps a timed out upstream onto the typed MEDIA_FETCH_FAILED error", async () => {
+    const server = await startServer(() => {
+      // The upstream never answers, so the header timeout of the fetch fires.
+    });
+
+    try {
+      const url = `http://ok.test:${server.port}/slow.jpg`;
+      await expect(
+        fetchImageSafely(url, {
+          resolver: testResolver("ok.test"),
+          timeoutMs: 250,
+        })
+      ).rejects.toThrowError(
+        expect.objectContaining({ code: "MEDIA_FETCH_FAILED", status: 422 })
+      );
     } finally {
       await server.close();
     }
