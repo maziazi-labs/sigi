@@ -118,15 +118,57 @@ export function secondsUntilNextUtcMidnight(date: Date): number {
   return Math.max(1, 86_400 - elapsed);
 }
 
+/**
+ * Raised when a `*_DAILY_CAP` environment variable carries a value that cannot
+ * be a daily cap. The Core API refuses to start instead of silently falling
+ * back to the default budget, because a dropped limit is invisible to the
+ * caller: the API answers `200` and the money is spent anyway.
+ */
+export class DailyCapConfigError extends Error {
+  readonly code = "DAILY_CAP_CONFIG_INVALID";
+  readonly envKey: string;
+
+  constructor(envKey: string, rawValue: string, reason: string) {
+    super(
+      `Invalid ${envKey}="${rawValue}": ${reason}. Use a non-negative integer, ` +
+        `or 0 to block every request that needs that subnet.`
+    );
+    this.name = "DailyCapConfigError";
+    this.envKey = envKey;
+  }
+}
+
+/**
+ * Read the global daily caps from the environment.
+ *
+ * An unset or empty variable keeps the default cap. `0` is honoured and means
+ * "this subnet may not spend at all": every request that needs it answers
+ * `429 GLOBAL_DAILY_CAP_REACHED` before a single upstream call is made. A
+ * negative or non-integer value is a configuration error and throws
+ * {@link DailyCapConfigError}, which stops the process at start-up.
+ */
 export function loadDailyCaps(
   env: NodeJS.ProcessEnv = process.env
 ): Record<MeteredSubnetId, number> {
   const caps = { ...DEFAULT_DAILY_CAPS };
   for (const subnet of METERED_SUBNETS) {
-    const parsed = Number.parseInt(env[DAILY_CAP_ENV_KEYS[subnet]] ?? "", 10);
-    if (Number.isFinite(parsed) && parsed > 0) {
-      caps[subnet] = parsed;
+    const envKey = DAILY_CAP_ENV_KEYS[subnet];
+    const raw = env[envKey];
+    if (raw === undefined || raw.trim() === "") {
+      continue;
     }
+    const trimmed = raw.trim();
+    if (/^-\d+$/.test(trimmed)) {
+      throw new DailyCapConfigError(envKey, raw, "a daily cap cannot be negative");
+    }
+    if (!/^\d+$/.test(trimmed)) {
+      throw new DailyCapConfigError(
+        envKey,
+        raw,
+        "a daily cap must be a non-negative integer"
+      );
+    }
+    caps[subnet] = Number.parseInt(trimmed, 10);
   }
   return caps;
 }

@@ -41,6 +41,7 @@ import {
 import {
   GlobalDailyCapError,
   QuotaExceededError,
+  loadDailyCaps,
   type MeteredSubnetId,
 } from "./security/rateLimit.js";
 import {
@@ -521,6 +522,10 @@ export const app = createApp(() => getRuntime());
 
 if (process.env.NODE_ENV !== "test") {
   const port = Number(process.env.PORT ?? 8787);
+  // The daily caps are validated before the server accepts a single request
+  // (issue #87): a cap that cannot be parsed stops the process here instead
+  // of leaving the subnet with its default budget for the whole day.
+  loadDailyCaps(process.env);
   serve({ fetch: app.fetch, port }, () => {
     console.log(`Sigi Core API listening on http://0.0.0.0:${port}`);
   });
