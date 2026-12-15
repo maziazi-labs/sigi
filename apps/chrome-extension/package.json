@@ -6,7 +6,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "vite build",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:live": "SIGI_E2E_MODE=live playwright test"
   },
   "dependencies": {
     "@sigi/shared-types": "workspace:*",
