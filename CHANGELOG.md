@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1](https://github.com/maziazi-labs/sigi/compare/v0.4.0...v0.4.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **core-api:** answer a failing media fetch with a typed error ([#93](https://github.com/maziazi-labs/sigi/issues/93)) ([059d211](https://github.com/maziazi-labs/sigi/commit/059d2117605980de65c7fd286f80a3e5b3353b43))
+* **core-api:** honour a daily cap of zero and reject an invalid cap ([#94](https://github.com/maziazi-labs/sigi/issues/94)) ([fbb625c](https://github.com/maziazi-labs/sigi/commit/fbb625c470f97b69b132fde2f43e936e6263f797))
+* **security:** bind the judge_or_byok quota bucket to the client IP ([#96](https://github.com/maziazi-labs/sigi/issues/96)) ([094b926](https://github.com/maziazi-labs/sigi/commit/094b926f64a102f0d886fe0a66c90a9a1d1c2478))
+
 ## [0.4.0](https://github.com/maziazi-labs/sigi/compare/v0.3.0...v0.4.0) (2026-12-15)
 
 
