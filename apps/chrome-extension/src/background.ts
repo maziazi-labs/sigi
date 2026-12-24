@@ -16,11 +16,9 @@ import {
 import type { ContentType, PendingVerification } from "./lib/types.js";
 import { isStalePending } from "./lib/verdict.js";
 
-const CONTEXT_MENUS: Array<{
-  id: string;
-  title: string;
-  contexts: chrome.contextMenus.ContextType[];
-}> = [
+const CONTEXT_MENUS: Array<
+  chrome.contextMenus.CreateProperties & { id: string; title: string }
+> = [
   {
     id: "sigi-verify-selection",
     title: "Verify selection with Sigi",
