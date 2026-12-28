@@ -9,11 +9,11 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.13",
+    "@hono/node-server": "^2.2.0",
     "@modelcontextprotocol/server": "^2.6.0",
     "@sigi/shared-types": "workspace:*",
     "better-sqlite3": "^13.2.0",
-    "hono": "^5.0.4",
+    "hono": "^5.0.5",
     "undici": "^8.14.1"
   },
   "devDependencies": {
