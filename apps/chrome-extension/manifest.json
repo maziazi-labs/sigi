@@ -12,7 +12,6 @@
     "activeTab"
   ],
   "host_permissions": [
-    "https://api.sigi.app/*",
     "http://localhost:8787/*"
   ],
   "background": {

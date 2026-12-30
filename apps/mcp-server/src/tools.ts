@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/server";
 import {
+  DEFAULT_CORE_API_ORIGIN,
   ErrorResponseSchema,
   McpToolSchemas,
   VerdictCardSchema,
@@ -37,11 +38,11 @@ export function wrapUntrustedExternalEvidence(card: VerdictCard) {
 
 /** Public demo key: the Core API rate-limits it per IP, so it may ship. */
 export const PUBLIC_DEMO_API_KEY = "sigi-public-demo-key";
-export const DEFAULT_CORE_API_URL = "http://localhost:8787";
+export const DEFAULT_CORE_API_URL = DEFAULT_CORE_API_ORIGIN;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 export interface SigiClientConfig {
-  /** Core API origin, e.g. `https://api.sigi.app` (no trailing slash). */
+  /** Core API origin, e.g. `https://core-api.example.com` (no trailing slash). */
   baseUrl: string;
   /** BYOK key when provided, else the IP rate-limited `public_demo` key. */
   apiKey: string;
@@ -49,16 +50,15 @@ export interface SigiClientConfig {
 
 /**
  * Reads the Core API connection from the environment. `npx -y @sigi/mcp`
- * works with no configuration at all (local Core API, `public_demo` tier);
+ * works with no configuration at all (the shared public Core API origin,
+ * `public_demo` tier); `SIGI_CORE_API_URL` overrides the origin,
  * `SIGI_API_KEY` upgrades the caller to BYOK.
  */
 export function resolveConfig(
   env: NodeJS.ProcessEnv = process.env
 ): SigiClientConfig {
-  const baseUrl = (env.SIGI_CORE_API_URL ?? DEFAULT_CORE_API_URL).replace(
-    /\/+$/,
-    ""
-  );
+  const override = env.SIGI_CORE_API_URL?.trim();
+  const baseUrl = (override || DEFAULT_CORE_API_URL).replace(/\/+$/, "");
   const apiKey = env.SIGI_API_KEY?.trim();
   return {
     baseUrl,

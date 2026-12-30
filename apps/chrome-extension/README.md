@@ -14,18 +14,19 @@ pnpm --filter @sigi/chrome-extension build
 `dist/` is a directly loadable unpacked MV3 bundle (`chrome://extensions` ->
 Developer mode -> Load unpacked).
 
-The Core API origin is baked at build time:
+The Core API origin is baked at build time. It defaults to the shared
+`DEFAULT_CORE_API_ORIGIN` exported by `@sigi/shared-types`; override it with:
 
 ```bash
-VITE_SIGI_CORE_API_URL=https://api.sigi.app pnpm --filter @sigi/chrome-extension build
+VITE_SIGI_CORE_API_URL=https://core-api.example.com pnpm --filter @sigi/chrome-extension build
 ```
 
 `manifest.json` `host_permissions` must include the same origin. The checked-in
-manifest allows the production API and `http://localhost:8787` for local Core
-API development. The built `dist/manifest.json` regenerates `host_permissions`
-from the same origin, so a build against another Core API keeps the
-extension's fetch permissions in sync — Chrome blocks a request whose origin
-is not covered by a host permission.
+manifest keeps `http://localhost:8787/*` for local Core API development. The
+built `dist/manifest.json` regenerates `host_permissions` from the same origin
+the bundle calls, so a build against another Core API keeps the extension's
+fetch permissions in sync — Chrome blocks a request whose origin is not covered
+by a host permission.
 
 ## End-to-end suite
 

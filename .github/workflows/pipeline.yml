@@ -154,7 +154,7 @@ jobs:
       # The Core API health check stays behind a repository variable so the
       # check can be switched on the moment the production hostname resolves.
       # The variable holds the full health URL, for example
-      # `https://api.sigi.app/health`.
+      # `https://api.sigi.example/health`.
       - name: check the live core api
         if: vars.SIGI_CORE_API_HEALTH_URL != ''
         env:
@@ -169,7 +169,7 @@ jobs:
       - name: report the pending core api health check
         if: vars.SIGI_CORE_API_HEALTH_URL == ''
         run: |
-          echo "::notice::The repository variable SIGI_CORE_API_HEALTH_URL is not set, so the live Core API health check is skipped. Set it to the production health URL (for example https://api.sigi.app/health) to activate it."
+          echo "::notice::The repository variable SIGI_CORE_API_HEALTH_URL is not set, so the live Core API health check is skipped. Set it to the production health URL (for example https://api.sigi.example/health) to activate it."
 
   web:
     name: web
@@ -225,7 +225,7 @@ jobs:
       # live Core API is checked by the `smoke` job, which switches its
       # health check on as soon as the repository variable
       # SIGI_CORE_API_HEALTH_URL holds the production health URL
-      # (https://api.sigi.app/health, issue #82).
+      # (https://api.sigi.example/health, issue #82).
       health-url: ""
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
