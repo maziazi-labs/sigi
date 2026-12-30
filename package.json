@@ -13,8 +13,8 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "typecheck": "pnpm -r --if-present typecheck",
-    "test": "vitest run",
+    "typecheck": "pnpm --filter @sigi/shared-types build && pnpm -r --if-present typecheck",
+    "test": "pnpm --filter @sigi/shared-types build && pnpm --filter @sigi/mcp build && vitest run",
     "build": "pnpm -r --if-present build",
     "dev:api": "pnpm --filter @sigi/core-api dev",
     "dev:bot": "pnpm --filter @sigi/telegram-bot dev",
