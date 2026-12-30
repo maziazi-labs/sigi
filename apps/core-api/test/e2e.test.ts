@@ -61,7 +61,7 @@ const ROUTES: readonly Route[] = [
   { subnet: "desearch", path: "/desearch/web/extract", fixture: "desearch", operation: "extract" },
   { subnet: "desearch", path: "/desearch/twitter", fixture: "desearch", operation: "twitter" },
   { subnet: "chutes", path: "/chutes/v1/chat/completions", fixture: "chutes", operation: "chat_completions" },
-  { subnet: "trishool", path: "/trishool/v1/guard", fixture: "trishool", operation: "guard" },
+  { subnet: "trishool", path: "/trishool/v1/chat/completions", fixture: "trishool", operation: "guard" },
   { subnet: "targon", path: "/targon/v1/chat/completions", fixture: "targon", operation: "chat_completions" },
 ];
 
@@ -189,6 +189,7 @@ function buildRuntime(
     CHUTES_API_KEY: "chutes-key",
     CHUTES_MODEL_ID: "chutes-model",
     TRISHOOL_API_KEY: "trishool-key",
+    TRISHOOL_MODEL_ID: "trishool-model",
     TARGON_API_KEY: "targon-key",
     TARGON_MODEL_ID: "targon-model",
     BITMIND_BASE_URL: `${mock.baseUrl}/bitmind`,
@@ -405,6 +406,27 @@ describe("Core API end-to-end (HTTP -> SQLite -> Jalur A & B -> quota/SSRF)", ()
     // The evidence subnet answered; only the evaluator failed.
     expect(desearch.status).toBe("ok");
     expect(chutes.status).not.toBe("ok");
+  });
+
+  it("keeps the Trishool fallback status visible when the subnet fails", async () => {
+    mock.failSubnet("trishool");
+
+    const response = await verify(app, textBody);
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    const trishool = body.signals.find(
+      (signal: { subnet: string }) => signal.subnet === "SN23_TRISHOOL"
+    );
+    expect(trishool.status).toBe("fallback");
+    expect(trishool.risk_score).not.toBeNull();
+    expect(trishool.cost_usd).toBe(0);
+  });
+
+  it("reads the Trishool model name from TRISHOOL_MODEL_ID", () => {
+    const adapters = loadAdapterConfigs({ TRISHOOL_MODEL_ID: "trishool-model" });
+
+    expect(adapters.trishool.modelId).toBe("trishool-model");
   });
 
   // ------------------------------------------------------------- Jalur B

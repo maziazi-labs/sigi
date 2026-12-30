@@ -901,6 +901,7 @@ export function loadAdapterConfigs(
     },
     trishool: {
       apiKey: env.TRISHOOL_API_KEY ?? "",
+      modelId: env.TRISHOOL_MODEL_ID,
       baseUrl: env.TRISHOOL_BASE_URL,
       costUsd: parseCost(env.COST_TRISHOOL_USD, 0.0005),
       fetchImpl,

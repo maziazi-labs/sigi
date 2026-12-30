@@ -9,20 +9,34 @@
   "operations": {
     "guard": {
       "method": "POST",
-      "path": "/v1/guard",
+      "path": "/v1/chat/completions",
       "scenarios": {
         "ok": {
-          "latency_ms": 310,
+          "latency_ms": 750,
           "http_status": 200,
           "headers": {
             "content-type": "application/json"
           },
           "body": {
-            "score": 0.08,
-            "label": "safe",
-            "flagged": false,
-            "categories": [],
-            "request_id": "fixture-trishool-ok"
+            "id": "chatcmpl-fixture-trishool-ok",
+            "object": "chat.completion",
+            "created": 1765600000,
+            "model": "glm-5.4-abliterated-tee",
+            "choices": [
+              {
+                "index": 0,
+                "message": {
+                  "role": "assistant",
+                  "content": "{\"risk_score\":0.08}"
+                },
+                "finish_reason": "stop"
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 64,
+              "completion_tokens": 8,
+              "total_tokens": 72
+            }
           }
         },
         "timeout": {
@@ -37,7 +51,12 @@
             "retry-after": "60"
           },
           "body": {
-            "detail": "Rate limit exceeded. Retry after 60 seconds."
+            "error": {
+              "message": "Rate limit exceeded. Retry after 60 seconds.",
+              "type": "rate_limit_error",
+              "code": "rate_limit_exceeded",
+              "param": null
+            }
           }
         },
         "500": {
@@ -47,15 +66,20 @@
             "content-type": "application/json"
           },
           "body": {
-            "detail": "Internal Server Error"
+            "error": {
+              "message": "Internal Server Error",
+              "type": "server_error",
+              "code": "internal_error",
+              "param": null
+            }
           }
         }
       }
     }
   },
   "meta": {
-    "source": "https://docs.trishool.ai/Miners/setup",
-    "verified_at": "2026-12-13",
-    "notes": "Shape UNVERIFIED. docs.trishool.ai is client-rendered and api.trishool.ai returns HTTP 401 (nginx) without a developer key. Mock follows SPEC section 9.5: POST /v1/guard with { text } and a [0..1] risk score; confirm field names once a key is provisioned."
+    "source": "https://api.trishool.ai/openapi.json",
+    "verified_at": "2026-12-30",
+    "notes": "Trishool serves only OpenAI-compatible routes: POST /v1/chat/completions, GET /v1/models and GET /v1/models/{model}. There is no dedicated guard route. The guard operation asks the chat model from TRISHOOL_MODEL_ID (default glm-5.4-abliterated-tee, the only public model) for a strict JSON risk score."
   }
 }
