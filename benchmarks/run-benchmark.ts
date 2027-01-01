@@ -397,8 +397,8 @@ async function handleStubRequest(
     );
     return;
   }
-  if (path === "/trishool/v1/guard") {
-    stubJson(res, { score: STUB_RISK_SCORES.trishoolScore });
+  if (path === "/trishool/v1/chat/completions") {
+    stubJson(res, chatCompletion("risk_score", STUB_RISK_SCORES.trishoolScore));
     return;
   }
   if (path === "/chutes/v1/chat/completions") {
@@ -516,6 +516,7 @@ async function startStubCoreApi(stubBaseUrl: string): Promise<StubApi> {
         CHUTES_API_KEY: "stub-key",
         TARGON_API_KEY: "stub-key",
         CHUTES_MODEL_ID: "benchmark-model",
+        TRISHOOL_MODEL_ID: "benchmark-model",
         TARGON_MODEL_ID: "benchmark-model",
         BITMIND_BASE_URL: `${stubBaseUrl}/bitmind`,
         DESEARCH_BASE_URL: `${stubBaseUrl}/desearch`,

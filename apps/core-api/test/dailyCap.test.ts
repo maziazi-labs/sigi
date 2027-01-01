@@ -94,7 +94,7 @@ const ROUTES: readonly Route[] = [
   },
   {
     subnet: "trishool",
-    path: "/trishool/v1/guard",
+    path: "/trishool/v1/chat/completions",
     fixture: "trishool",
     operation: "guard",
   },
