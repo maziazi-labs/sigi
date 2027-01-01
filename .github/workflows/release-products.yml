@@ -52,6 +52,9 @@ jobs:
     timeout-minutes: 10
     env:
       RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+      # The public Core API origin the extension bundle and its generated
+      # host_permissions must target.
+      SIGI_CORE_API_ORIGIN: ${{ vars.SIGI_CORE_API_ORIGIN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v4
@@ -60,7 +63,15 @@ jobs:
           node-version: "22"
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
+      - name: Require the Core API origin
+        run: |
+          if [ -z "${SIGI_CORE_API_ORIGIN//[[:space:]]/}" ]; then
+            echo "::error title=Missing Core API origin::SIGI_CORE_API_ORIGIN is empty. Set the repository variable to the deployed Core API origin before building a release." >&2
+            exit 1
+          fi
       - run: pnpm --filter @sigi/shared-types build && pnpm --filter @sigi/chrome-extension build
+        env:
+          VITE_SIGI_CORE_API_URL: ${{ vars.SIGI_CORE_API_ORIGIN }}
       - name: Check the generated manifest is part of the build
         run: test -f apps/chrome-extension/dist/manifest.json
       - name: Zip MV3 extension bundle

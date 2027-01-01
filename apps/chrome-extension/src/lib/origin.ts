@@ -1,5 +1,7 @@
+import { DEFAULT_CORE_API_ORIGIN } from "@sigi/shared-types";
+
 /** The Core API origin the extension talks to when nothing overrides it. */
-export const DEFAULT_API_ORIGIN = "https://api.sigi.app";
+export const DEFAULT_API_ORIGIN = DEFAULT_CORE_API_ORIGIN;
 
 /**
  * Resolves the Core API origin from build-time environment values.
@@ -23,9 +25,9 @@ export function resolveApiOrigin(
 /**
  * Builds the `host_permissions` list for the shipped manifest.
  *
- * The checked-in permissions are kept — they cover the default API and the
- * local Core API — and the resolved origin is added so a build against
- * another Core API keeps the extension's fetch permissions in sync.
+ * The checked-in permissions keep the local Core API, and the resolved
+ * origin is added so a build against another Core API keeps the extension's
+ * fetch permissions in sync.
  */
 export function buildHostPermissions(
   basePermissions: string[],

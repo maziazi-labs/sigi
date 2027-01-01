@@ -15,8 +15,36 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
-import { registerSigiTools } from "../src/tools.js";
+import { DEFAULT_CORE_API_ORIGIN } from "@sigi/shared-types";
+import {
+  DEFAULT_CORE_API_URL,
+  registerSigiTools,
+  resolveConfig,
+} from "../src/tools.js";
 import { isMainModule } from "../src/index.js";
+
+describe("resolveConfig", () => {
+  it("defaults to the shared public Core API origin", () => {
+    expect(DEFAULT_CORE_API_URL).toBe(DEFAULT_CORE_API_ORIGIN);
+    expect(resolveConfig({})).toEqual({
+      baseUrl: DEFAULT_CORE_API_ORIGIN,
+      apiKey: "sigi-public-demo-key",
+    });
+  });
+
+  it("keeps SIGI_CORE_API_URL as the environment override", () => {
+    expect(
+      resolveConfig({ SIGI_CORE_API_URL: "https://staging.example.com/" })
+        .baseUrl
+    ).toBe("https://staging.example.com");
+  });
+
+  it("ignores an empty or blank override", () => {
+    expect(resolveConfig({ SIGI_CORE_API_URL: "   " }).baseUrl).toBe(
+      DEFAULT_CORE_API_ORIGIN
+    );
+  });
+});
 
 /** Minimal JSON-RPC client over the linked in-memory transport pair. */
 function connect() {
